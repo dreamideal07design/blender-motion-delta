@@ -1,0 +1,173 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Run local checks. Pass --blender PATH for an isolated, offline Blender test."""
+
+import os
+import subprocess
+import sys
+import tempfile
+import tomllib
+import zipfile
+from argparse import ArgumentParser
+from pathlib import Path
+
+import build
+
+
+def run(*args, **kwargs):
+    print("+", *args, flush=True)
+    return subprocess.run(args, cwd=build.ROOT, check=True, **kwargs)
+
+
+def check_api():
+    paths = [
+        build.ROOT / name
+        for name in ("pkg.generated.mbti", "bindings/js/pkg.generated.mbti")
+    ]
+    saved = [path.read_bytes() for path in paths]
+    run("moon", "info", "--frozen")
+    if saved != [path.read_bytes() for path in paths]:
+        raise RuntimeError(
+            "Public interfaces changed. Review and commit the updated .mbti files."
+        )
+
+
+def check_consumer():
+    """Use the packaged library in a second module, without contacting Mooncakes."""
+    manifest = tomllib.loads((build.ROOT / "moon.mod").read_text("utf-8"))
+    name, version = manifest["name"], manifest["version"]
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        run("moon", "package", "--frozen", "--target-dir", root / "output")
+        (archive,) = (root / "output/publish").glob("*.zip")
+        expected = {item for item in build.SOURCES if not item.startswith("tools/")}
+        expected.update(
+            {
+                "LICENSE",
+                "README.md",
+                "pkg.generated.mbti",
+                "bindings/js/pkg.generated.mbti",
+            }
+        )
+        with zipfile.ZipFile(archive) as package:
+            actual = package.namelist()
+            if sorted(actual) != sorted(expected):
+                raise RuntimeError(
+                    f"Library archive mismatch. Missing {sorted(expected - set(actual))}, "
+                    f"unexpected {sorted(set(actual) - expected)}, "
+                    f"duplicate entries {len(actual) - len(set(actual))}."
+                )
+            package.extractall(root / "library")
+
+        (root / "moon.work").write_text(
+            'members = ["./library", "./client"]\n', encoding="utf-8"
+        )
+        client = root / "client"
+        client.mkdir()
+        (client / "moon.mod").write_text(
+            f'name = "example/client"\nimport {{ "{name}@{version}" }}\n',
+            encoding="utf-8",
+        )
+        (client / "moon.pkg").write_text(
+            f'import {{ "{name}", }} for "test"\n', encoding="utf-8"
+        )
+        (client / "client_test.mbt").write_text(
+            """test "consume the packaged library" {
+  guard @motion_delta.analyze([0,0,0],[1,2,3],1) is Some(result) else {
+    abort("invalid input")
+  }
+  assert_true(result.shift == (1.0,2.0,3.0) && result.adjusted.value == 0)
+}
+""",
+            encoding="utf-8",
+        )
+        run("moon", "-C", root, "test", "client", "--frozen", "--deny-warn")
+
+
+def check_zip(archive):
+    expected = set(build.RUNTIME) | {
+        "LICENSE.txt",
+        "licenses/moonbit-core-LICENSE.txt",
+        "licenses/moonbit-core-NOTICE.txt",
+    }
+    expected.update(f"sources/{name}" for name in build.SOURCES)
+    with tempfile.TemporaryDirectory() as td:
+        with zipfile.ZipFile(archive) as bundle:
+            if (
+                sorted(bundle.namelist()) != sorted(expected)
+                or bundle.testzip() is not None
+            ):
+                raise RuntimeError("Unexpected extension archive contents")
+            bundle.extractall(td)
+        root = Path(td)
+        compile((root / "__init__.py").read_bytes(), "__init__.py", "exec")
+        run(sys.executable, root / "sources/tools/build.py", "--core-only")
+        if (root / "sources/addon/delta.mjs").read_bytes().replace(b"\r\n", b"\n") != (
+            root / "delta.mjs"
+        ).read_bytes():
+            raise RuntimeError("Rebuilt JS differs from the packaged JS")
+
+
+def check_blender(exe, archive):
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td).resolve()
+        env = os.environ.copy()
+        for key in ("RESOURCES", "CONFIG", "SCRIPTS", "EXTENSIONS", "DATAFILES"):
+            env[f"BLENDER_USER_{key}"] = str(tmp / key.lower())
+        env.update(TEMP=td, TMP=td, TMPDIR=td, PYTHONUTF8="1")
+        base = [
+            exe,
+            "--background",
+            "--factory-startup",
+            "--disable-autoexec",
+            "--offline-mode",
+            "-t",
+            "3",
+        ]
+        extension = [*base, "--command", "extension"]
+        run(*extension, "validate", archive, env=env)
+        repos = run(
+            *extension, "repo-list", env=env, capture_output=True, encoding="utf-8"
+        )
+        if str(tmp / "extensions/user_default") not in repos.stdout:
+            raise RuntimeError(
+                "No temporary extension repository. Stopping before installation."
+            )
+        run(
+            *extension,
+            "install-file",
+            "--no-prefs",
+            "-r",
+            "user_default",
+            archive,
+            env=env,
+        )
+        run(
+            *base,
+            "examples/Probe.blend",
+            "--python-exit-code",
+            "1",
+            "--python",
+            "tools/blender_test.py",
+            env=env,
+        )
+
+
+if __name__ == "__main__":
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("--blender", help="Path to the Blender 5.2 executable")
+    args = parser.parse_args()
+    run("moon", "version", "--all")
+    run("node", "--version")
+    run("moon", "fmt", "--check")
+    check_api()
+    for target in ("wasm-gc", "js"):
+        run("moon", "check", "--target", target, "--frozen", "--deny-warn")
+        run("moon", "test", "--target", target, "--frozen", "--deny-warn")
+    check_consumer()
+    build.build_js()
+    run("node", "--test", "tools/runner.test.mjs")
+    artifact = build.package()
+    check_zip(artifact)
+    if args.blender:
+        check_blender(args.blender, artifact)
+    print("All requested checks passed.")

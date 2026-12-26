@@ -1,0 +1,13 @@
+schema_version = "1.0.0"
+id = "motion_delta"
+version = "0.1.1"
+name = "Motion Delta · 改前改后"
+tagline = "Compare selected bone endpoints before and after an edit"
+maintainer = "Motion Delta contributors"
+type = "add-on"
+tags = ["Animation", "Rigging"]
+blender_version_min = "5.2.0"
+license = ["SPDX:GPL-3.0-or-later"]
+
+[permissions]
+files = "Use local Node.js to run the bundled MoonBit comparison module"

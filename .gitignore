@@ -1,0 +1,12 @@
+/_build/
+/.mooncakes/
+/dist/
+/addon/delta.mjs
+__pycache__/
+*.py[cod]
+*.blend*
+*.zip
+.venv/
+.DS_Store
+Thumbs.db
+!/examples/Probe.blend

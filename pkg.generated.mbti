@@ -1,0 +1,28 @@
+// Generated file, DON'T EDIT IT
+package "dreamideal07design/motion_delta"
+
+// Values
+pub fn analyze(FixedArray[Double], FixedArray[Double], Int32) -> Comparison?
+
+pub fn compare(FixedArray[Double], FixedArray[Double], Int32) -> FixedArray[Double]
+
+// Errors
+
+// Types and methods
+#derive(Eq)
+pub struct Comparison {
+  world : Peak
+  adjusted : Peak
+  shift : (Double, Double, Double)
+}
+
+#derive(Eq)
+pub struct Peak {
+  value : Double
+  frame : Int32
+  point : Int32
+}
+
+// Type aliases
+
+// Traits

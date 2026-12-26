@@ -1,0 +1,16 @@
+# Keep the Mooncakes archive small and independent of the Blender add-on.
+*
+!/README.md
+!/LICENSE
+!/moon.mod
+!/moon.pkg
+!/delta.mbt
+!/result.mbt
+!/delta_test.mbt
+!/delta_wbtest.mbt
+!/pkg.generated.mbti
+!/bindings/
+!/bindings/js/
+!/bindings/js/moon.pkg
+!/bindings/js/export.mbt
+!/bindings/js/pkg.generated.mbti
