@@ -94,3 +94,52 @@ test "preserve failure categories and the offending frame and point" {
     Err(InvalidDistance(frame=0, point=0)),
   )
 }
+
+///|
+test "a balanced reference must not create intervals on untouched points at zero tolerance" {
+  let a = FixedArray::make(8 * 3 * 3, 0.0)
+  let b = a.copy()
+  // Exactly representable shifts. The three nonzero offsets sum to zero.
+  b[5] = -0.1875
+  b[17] = 0.25
+  b[20] = -0.0625
+  guard @motion_delta.recheck(
+      a,
+      b,
+      b,
+      8,
+      group_size=1,
+      tolerance=0,
+      min_frames=3,
+    )
+    is Ok(check) else {
+    abort("balanced reference")
+  }
+  assert_true(check.primary.full.summary.shift == (0.0, 0.0, 0.0))
+  assert_true(check.second_shift == check.primary.full.summary.shift)
+  assert_true(check.primary.full.intervals(tolerance=0, min_frames=3) == Ok([]))
+  for i in [0, 2, 3, 4, 7] {
+    assert_true(check.primary.groups[i].stats.adjusted.value == 0)
+    assert_true(check.primary.groups[i].intervals(tolerance=0) == Ok([]))
+  }
+}
+
+///|
+test "opposing large displacements retain a small contribution in the mean" {
+  let a = FixedArray::make(9, 0.0)
+  for
+    ds in [
+      [1.0e80, 3.0, -1.0e80],
+      [-1.0e80, 3.0, 1.0e80],
+      [3.0, -1.0e80, 1.0e80],
+    ] {
+    let b = a.copy()
+    for i, d in ds {
+      b[i * 3] = d
+    }
+    guard @motion_delta.analyze(a, b, 3) is Some(summary) else {
+      abort("finite")
+    }
+    assert_true(summary.shift == (1.0, 0.0, 0.0))
+  }
+}

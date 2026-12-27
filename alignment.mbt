@@ -50,16 +50,34 @@ fn reference_mean(
   start : Int32,
   points : Int32,
 ) -> (Double, Double, Double) {
-  // Identical stored displacements add exactly zero after the first sample.
-  // The caller checks the range once, before any indexing.
+  // Dividing after each point can leave a nonzero reference when the
+  // offsets cancel exactly. Accumulate with Neumaier compensation and
+  // divide once. A uniform shift needs no arithmetic beyond subtraction.
   fn component(axis : Int32) -> Double {
-    let mut mean = 0.0
-    for p in 0..<points {
+    let first = b[start + axis] - a[start + axis]
+    let mut uniform = true
+    let mut sum = first
+    let mut correction = 0.0
+    for p in 1..<points {
       let j = start + 3 * p + axis
       let v = b[j] - a[j]
-      mean = mean + (v - mean) / (p + 1).to_double()
+      if v != first {
+        uniform = false
+      }
+      let next = sum + v
+      let lost = if sum.abs() >= v.abs() {
+        sum - next + v
+      } else {
+        v - next + sum
+      }
+      correction += lost
+      sum = next
     }
-    mean
+    if uniform {
+      first
+    } else {
+      (sum + correction) / points.to_double()
+    }
   }
   (component(0), component(1), component(2))
 }

@@ -8,7 +8,7 @@
 - Pair observations by frame and label. Two runnable MoonBit examples cover a synthetic clip and measured Blender motion paths.
 - Switch between English and Simplified Chinese, browse intervals and jump to a peak. Changing the scan settings or NLA switches invalidates old jump targets.
 - Optionally repeat the current scan and see how two passes differ against the same recording. Jump to a raw difference or the first disagreement in filtered frames.
-- Preserve tiny nonzero motion in peak selection. Keep the original `analyze` and nine-value `compare` entry points.
+- Preserve tiny nonzero motion in peak selection. Sum reference displacements with compensation so opposing changes do not introduce spurious intervals in the balanced zero-tolerance example. Keep the original `analyze` and nine-value `compare` entry points.
 - Test three MoonBit targets, exercise the packaged README example in a separate project, and compare the installed Blender extension with independently baked motion paths.
 
 **Upgrading from 0.1.1.** Finish your current review first. The recording is session-only. Install `motion_delta-0.2.0.zip`, then look for the **Motion Delta** tab instead of **动作检查**. Record again before the next edit. The default filter is 0.001 BU for one frame, applied to the aligned distances. Use a tolerance suited to your scene.
