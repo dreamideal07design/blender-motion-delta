@@ -119,3 +119,18 @@ test "first-frame overflow and non-finite means reject the whole comparison" {
     @motion_delta.analyze([-1.0e308, 0, 0], [1.0e308, 0, 0], 1) is None,
   )
 }
+
+///|
+test "tiny nonzero motion does not disappear when components are squared" {
+  let a : FixedArray[Double] = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+  let b : FixedArray[Double] = [0, 0, 0, 0, 3.0e-200, 4.0e-200, 1.0e-200, 0, 0]
+  guard @motion_delta.analyze(a, b, 1) is Some(r) else { abort("finite input") }
+  assert_true(r.world.frame == 1 && r.adjusted.frame == 1)
+  assert_true((r.adjusted.value / 1.0e-200 - 5.0).abs() < 1.0e-13)
+  assert_true(r.world == r.adjusted)
+  for axis in 0..<3 {
+    let bad : FixedArray[Double] = FixedArray::make(9, 0.0)
+    bad[3 + axis] = @double.not_a_number
+    assert_true(@motion_delta.analyze(a, bad, 1) is None)
+  }
+}

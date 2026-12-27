@@ -1,6 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 ///|
+// Squaring tiny components can change the winning frame, even turning a real
+// displacement into zero. Rescale only for subnormal sums of squares. Keep the
+// published rejection of overflow for large distances.
+fn distance(x : Double, y : Double, z : Double) -> Double {
+  let sum = x * x + y * y + z * z
+  if !sum.is_finite() || sum >= 2.2250738585072014e-308 {
+    return sum.sqrt()
+  }
+  let scale = x.abs().max(y.abs()).max(z.abs())
+  if scale == 0.0 {
+    return 0.0
+  }
+  let a = x / scale
+  let b = y / scale
+  let c = z / scale
+  scale * (a * a + b * b + c * c).sqrt()
+}
+
+///|
 /// Compare time-aligned xyz endpoints. Record the largest absolute displacement and
 /// the largest remaining displacement after one constant translation for the entire clip.
 /// Output [abs, frame, point, residual, frame, point, shiftX, shiftY, shiftZ].
@@ -30,15 +49,12 @@ pub fn compare(
     }
   }
   for i in 0..<(a.length() / 3) {
-    let mut absolute = 0.0
-    let mut relative = 0.0
-    for axis in 0..<3 {
-      let j = i * 3 + axis
-      let value = b[j] - a[j]
-      let rest = value - out[6 + axis]
-      absolute = absolute + value * value
-      relative = relative + rest * rest
-    }
+    let j = i * 3
+    let x = b[j] - a[j]
+    let y = b[j + 1] - a[j + 1]
+    let z = b[j + 2] - a[j + 2]
+    let absolute = distance(x, y, z)
+    let relative = distance(x - out[6], y - out[7], z - out[8])
     if !absolute.is_finite() || !relative.is_finite() {
       return []
     }
@@ -53,7 +69,5 @@ pub fn compare(
       out[5] = (i % points).to_double()
     }
   }
-  out[0] = out[0].sqrt()
-  out[3] = out[3].sqrt()
   out
 }
