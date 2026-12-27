@@ -51,12 +51,30 @@ fn find_intervals(
   min_frames : Int32,
   space : Space,
 ) -> Result[Array[Interval], FilterError] {
+  match validate_filter(tolerance, min_frames) {
+    Some(e) => Err(e)
+    None => Ok(filtered(frames, tolerance, min_frames, space))
+  }
+}
+
+///|
+fn validate_filter(tolerance : Double, min_frames : Int32) -> FilterError? {
   if !tolerance.is_finite() || tolerance < 0.0 {
-    return Err(InvalidTolerance)
+    return Some(InvalidTolerance)
   }
   if min_frames < 1 {
-    return Err(InvalidMinimumFrames)
+    return Some(InvalidMinimumFrames)
   }
+  None
+}
+
+///|
+fn filtered(
+  frames : ReadOnlyArray[Statistics],
+  tolerance : Double,
+  min_frames : Int32,
+  space : Space,
+) -> Array[Interval] {
   let spans : Array[Interval] = []
   let mut first = 0
   let mut peak = frames[0].world
@@ -79,5 +97,5 @@ fn find_intervals(
     }
   }
   close(frames.length())
-  Ok(spans)
+  spans
 }

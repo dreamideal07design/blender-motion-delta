@@ -18,6 +18,8 @@ pub fn pair_samples(ArrayView[Sample], ArrayView[Sample], labels~ : ArrayView[St
 
 pub fn profile(FixedArray[Double], FixedArray[Double], Int32, alignment? : Alignment) -> Result[Profile, MotionError]
 
+pub fn recheck(FixedArray[Double], FixedArray[Double], FixedArray[Double], Int32, group_size~ : Int32, tolerance~ : Double, min_frames? : Int32, space? : Space, alignment? : Alignment) -> Result[Recheck, RecheckError]
+
 // Errors
 
 // Types and methods
@@ -114,11 +116,32 @@ pub struct Profile {
 }
 pub fn Profile::intervals(Self, tolerance~ : Double, min_frames? : Int32, space? : Space) -> Result[Array[Interval], FilterError]
 
+pub struct Recheck {
+  primary : GroupedProfile
+  second_shift : (Double, Double, Double)
+  overall : Repeatability
+  groups : ReadOnlyArray[Repeatability]
+}
+
+#derive(Eq)
+pub(all) enum RecheckError {
+  BadSamples(MotionError)
+  BadFilter(FilterError)
+}
+
 pub struct Reference {
   frame : Int32
   residuals : ReadOnlyArray[Double]
 }
 pub fn Reference::within(Self, tolerance~ : Double) -> Result[Int32, FilterError]
+
+#derive(Eq, @json.ToJson)
+pub struct Repeatability {
+  spread : Peak
+  first_only : Int32
+  second_only : Int32
+  first_mismatch : Int32?
+}
 
 pub(all) struct Sample {
   frame : Int32
