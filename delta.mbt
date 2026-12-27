@@ -20,54 +20,74 @@ fn distance(x : Double, y : Double, z : Double) -> Double {
 }
 
 ///|
-/// Compare time-aligned xyz endpoints. Record the largest absolute displacement and
-/// the largest remaining displacement after one constant translation for the entire clip.
-/// Output [abs, frame, point, residual, frame, point, shiftX, shiftY, shiftZ].
-/// Empty means unsupported input. First tie wins. No assumption about planted feet.
-/// See `analyze` for named fields, input shape and failure conditions.
+// Keep all coordinate arithmetic and tie-breaking in one path. The peak-only
+// API needs constant extra space even on a long clip.
+fn Pair::scan(
+  self : Pair,
+  observe : (Int32, Int32, Double, Double) -> Unit,
+) -> Result[Comparison, MotionError] {
+  let (dx, dy, dz) = self.shift
+  let mut world : Peak = { value: -1.0, frame: 0, point: 0, }
+  let mut adjusted = world
+  let a = self.before
+  let b = self.after
+  for frame in 0..<self.frames {
+    for point in 0..<self.points {
+      let j = 3 * (frame * self.points + point)
+      let x = b[j] - a[j]
+      let y = b[j + 1] - a[j + 1]
+      let z = b[j + 2] - a[j + 2]
+      let raw = distance(x, y, z)
+      let residual = distance(x - dx, y - dy, z - dz)
+      if !raw.is_finite() || !residual.is_finite() {
+        return Err(InvalidDistance(frame~, point~))
+      }
+      if raw > world.value {
+        world = { value: raw, frame, point, }
+      }
+      if residual > adjusted.value {
+        adjusted = { value: residual, frame, point, }
+      }
+      observe(frame, point, raw, residual)
+    }
+  }
+  Ok({ world, adjusted, shift: self.shift, })
+}
+
+///|
+/// Compare two snapshots with an explicit reference. The reference supplies a
+/// constant shift. A change in the reference point on a later frame remains visible.
+pub fn analyze_with(
+  a : FixedArray[Double],
+  b : FixedArray[Double],
+  points : Int32,
+  alignment : Alignment,
+) -> Result[Comparison, MotionError] {
+  match prepare(a, b, points, alignment) {
+    Err(e) => Err(e)
+    Ok(pair) => pair.scan(fn(_, _, _, _) { () })
+  }
+}
+
+///|
+/// Legacy flat protocol. World and adjusted peaks each occupy value/frame/point,
+/// followed by the first-frame mean displacement X/Y/Z. Empty on invalid input.
 pub fn compare(
   a : FixedArray[Double],
   b : FixedArray[Double],
   points : Int32,
 ) -> FixedArray[Double] {
-  if points < 1 ||
-    points > 4096 ||
-    a.length() != b.length() ||
-    a.length() < points * 3 ||
-    a.length() % (3 * points) != 0 {
-    return []
-  }
-  let out : FixedArray[Double] = [-1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-  // Update each axis mean incrementally. Identical displacements then add
-  // exactly zero, even when 1 / points cannot be represented exactly.
-  for point in 0..<points {
-    for axis in 0..<3 {
-      let j = 3 * point + axis
-      let value = b[j] - a[j]
-      let mean = out[6 + axis]
-      out[6 + axis] = mean + (value - mean) / (point + 1).to_double()
-    }
-  }
-  for i in 0..<(a.length() / 3) {
-    let j = i * 3
-    let x = b[j] - a[j]
-    let y = b[j + 1] - a[j + 1]
-    let z = b[j + 2] - a[j + 2]
-    let absolute = distance(x, y, z)
-    let relative = distance(x - out[6], y - out[7], z - out[8])
-    if !absolute.is_finite() || !relative.is_finite() {
-      return []
-    }
-    if absolute > out[0] {
-      out[0] = absolute
-      out[1] = (i / points).to_double()
-      out[2] = (i % points).to_double()
-    }
-    if relative > out[3] {
-      out[3] = relative
-      out[4] = (i / points).to_double()
-      out[5] = (i % points).to_double()
-    }
-  }
-  out
+  guard analyze(a, b, points) is Some(r) else { return [] }
+  let (x, y, z) = r.shift
+  [
+    r.world.value,
+    r.world.frame.to_double(),
+    r.world.point.to_double(),
+    r.adjusted.value,
+    r.adjusted.frame.to_double(),
+    r.adjusted.point.to_double(),
+    x,
+    y,
+    z,
+  ]
 }

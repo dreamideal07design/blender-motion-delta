@@ -12,7 +12,7 @@ pub struct Peak {
 
 ///|
 /// `world` uses the original coordinates. `adjusted` removes the same
-/// `shift` (mean displacement at frame zero, in x/y/z order) on every frame.
+/// `shift` on every frame. By default this is the XYZ mean at frame zero.
 #derive(Eq)
 pub struct Comparison {
   world : Peak
@@ -30,20 +30,8 @@ pub fn analyze(
   b : FixedArray[Double],
   points : Int32,
 ) -> Comparison? {
-  let result = compare(a, b, points)
-  if result.is_empty() {
-    return None
+  match analyze_with(a, b, points, Mean(frame=0)) {
+    Ok(r) => Some(r)
+    Err(_) => None
   }
-  fn peak(i : Int32) -> Peak {
-    {
-      value: result[i],
-      frame: result[i + 1].to_int(),
-      point: result[i + 2].to_int(),
-    }
-  }
-  Some({
-    world: peak(0),
-    adjusted: peak(3),
-    shift: (result[6], result[7], result[8]),
-  })
 }

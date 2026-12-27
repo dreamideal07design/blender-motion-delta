@@ -4,16 +4,36 @@ package "dreamideal07design/motion_delta"
 // Values
 pub fn analyze(FixedArray[Double], FixedArray[Double], Int32) -> Comparison?
 
+pub fn analyze_with(FixedArray[Double], FixedArray[Double], Int32, Alignment) -> Result[Comparison, MotionError]
+
 pub fn compare(FixedArray[Double], FixedArray[Double], Int32) -> FixedArray[Double]
 
 // Errors
 
 // Types and methods
 #derive(Eq)
+pub(all) enum Alignment {
+  Mean(frame~ : Int32)
+  Anchor(frame~ : Int32, point~ : Int32)
+  Translation(Double, Double, Double)
+}
+
+#derive(Eq)
 pub struct Comparison {
   world : Peak
   adjusted : Peak
   shift : (Double, Double, Double)
+}
+
+#derive(Eq)
+pub(all) enum MotionError {
+  InvalidPointCount(Int32)
+  SizeMismatch(before~ : Int32, after~ : Int32)
+  IncompleteFrames
+  InvalidReferenceFrame(Int32)
+  InvalidReferencePoint(Int32)
+  InvalidShift
+  InvalidDistance(frame~ : Int32, point~ : Int32)
 }
 
 #derive(Eq)
