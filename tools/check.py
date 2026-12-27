@@ -22,7 +22,7 @@ def check_api():
     paths = [
         build.ROOT / name
         for name in ("pkg.generated.mbti", "bindings/js/pkg.generated.mbti",
-                     "examples/review/pkg.generated.mbti")
+                     "examples/review/pkg.generated.mbti", "examples/paths/pkg.generated.mbti")
     ]
     saved = [path.read_bytes() for path in paths]
     run("moon", "info", "--frozen")
@@ -45,6 +45,12 @@ def check_example(library):
     )
     if result.stdout.splitlines() != expected:
         raise RuntimeError("Unexpected quickstart output: " + result.stdout)
+    paths = run(
+        "moon", "-C", library, "run", "examples/paths", "--frozen", "--deny-warn",
+        stdout=subprocess.PIPE, encoding="utf-8",
+    )
+    if paths.stdout.splitlines() != ["Amber tail  frame=67  offset=0.113985 BU"]:
+        raise RuntimeError("Unexpected motion path result: " + paths.stdout)
 
 
 def check_consumer():
@@ -65,6 +71,9 @@ def check_consumer():
                 "examples/review/moon.pkg",
                 "examples/review/main.mbt",
                 "examples/review/pkg.generated.mbti",
+                "examples/paths/moon.pkg",
+                "examples/paths/main.mbt",
+                "examples/paths/pkg.generated.mbti",
             }
         )
         with zipfile.ZipFile(archive) as package:
@@ -192,7 +201,7 @@ if __name__ == "__main__":
     check_api()
     for target in ("wasm-gc", "js", "wasm"):
         run("moon", "check", "--target", target, "--frozen", "--deny-warn")
-        run("moon", "build", "examples/review", "--target", target, "--frozen", "--deny-warn")
+        run("moon", "build", "--target", target, "--frozen", "--deny-warn")
         run("moon", "test", "--target", target, "--frozen", "--deny-warn")
     check_consumer()
     build.build_js()

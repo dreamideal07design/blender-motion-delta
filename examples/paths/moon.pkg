@@ -1,0 +1,5 @@
+import {
+  "dreamideal07design/motion_delta",
+}
+
+pkgtype(kind: "executable")

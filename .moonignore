@@ -4,6 +4,8 @@
 !/LICENSE
 !/moon.mod
 !/moon.pkg
+!/samples.mbt
+!/samples_test.mbt
 !/reference.mbt
 !/reference_test.mbt
 !/groups.mbt
@@ -28,6 +30,10 @@
 !/bindings/js/review_test.mbt
 !/bindings/js/pkg.generated.mbti
 !/examples/
+!/examples/paths/
+!/examples/paths/moon.pkg
+!/examples/paths/main.mbt
+!/examples/paths/pkg.generated.mbti
 !/examples/review/
 !/examples/review/moon.pkg
 !/examples/review/main.mbt

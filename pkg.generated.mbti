@@ -14,6 +14,8 @@ pub fn compare(FixedArray[Double], FixedArray[Double], Int32) -> FixedArray[Doub
 
 pub fn grouped_profile(FixedArray[Double], FixedArray[Double], Int32, group_size~ : Int32, alignment? : Alignment) -> Result[GroupedProfile, MotionError]
 
+pub fn pair_samples(ArrayView[Sample], ArrayView[Sample], labels~ : ArrayView[String], first_frame~ : Int32, last_frame~ : Int32) -> Result[Paired, PairingError]
+
 pub fn profile(FixedArray[Double], FixedArray[Double], Int32, alignment? : Alignment) -> Result[Profile, MotionError]
 
 // Errors
@@ -73,6 +75,30 @@ pub(all) enum MotionError {
   InvalidDistance(frame~ : Int32, point~ : Int32)
 }
 
+pub struct Paired {
+  first_frame : Int32
+  last_frame : Int32
+  labels : ReadOnlyArray[String]
+  before : FixedArray[Double]
+  after : FixedArray[Double]
+}
+pub fn Paired::locate(Self, Peak) -> (Int32, String)?
+pub fn Paired::profile(Self, alignment? : Alignment) -> Result[Profile, MotionError]
+
+#derive(Eq)
+pub(all) enum PairingError {
+  InvalidLabelCount(Int32)
+  EmptyLabel(Int32)
+  RepeatedLabel(String)
+  InvalidRange
+  TooManySamples
+  WrongRowCount(Side, expected~ : Int32, actual~ : Int32)
+  OutsideRange(Side, row~ : Int32, frame~ : Int32)
+  UnknownLabel(Side, row~ : Int32, name~ : String)
+  DuplicateSample(Side, frame~ : Int32, name~ : String)
+  InvalidCoordinate(Side, row~ : Int32)
+}
+
 #derive(Eq, @json.ToJson)
 pub struct Peak {
   value : Double
@@ -93,6 +119,18 @@ pub struct Reference {
   residuals : ReadOnlyArray[Double]
 }
 pub fn Reference::within(Self, tolerance~ : Double) -> Result[Int32, FilterError]
+
+pub(all) struct Sample {
+  frame : Int32
+  name : String
+  position : (Double, Double, Double)
+}
+
+#derive(Eq)
+pub(all) enum Side {
+  Before
+  After
+}
 
 #derive(Eq)
 pub(all) enum Space {
