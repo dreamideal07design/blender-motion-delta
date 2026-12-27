@@ -221,7 +221,15 @@ def check_blender(exe, archive):
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--blender", help="Path to the Blender 5.2 executable")
+    parser.add_argument(
+        "--extension-zip", type=Path, help="Test just this trusted ZIP in Blender without rebuilding"
+    )
     args = parser.parse_args()
+    if args.extension_zip:
+        if not args.blender:
+            parser.error("--extension-zip requires --blender")
+        check_blender(args.blender, args.extension_zip.resolve(strict=True))
+        sys.exit(0)
     run("moon", "version", "--all")
     run("node", "--version")
     run("moon", "fmt", "--check")

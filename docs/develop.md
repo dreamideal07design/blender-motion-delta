@@ -32,6 +32,8 @@ The third command includes all of the above. It validates and installs the ZIP i
 
 For the MoonBit library alone, run `moon test --frozen` and `moon package --frozen`. The latter writes a local archive. Its allowlist excludes the Blender adapter, rig, media and build scripts. To inspect MoonBit line coverage use `moon coverage clean`, `moon test --enable-coverage --frozen` and `moon coverage report -f full_summary`. Executable examples are exercised separately by `tools/check.py`.
 
+To test a trusted, already-built ZIP without compiling again, use `python tools/check.py --blender "/path/to/blender" --extension-zip dist/motion_delta-0.2.0.zip`. The Linux job runs the core tests first, downloads Blender from a [listed mirror](https://projects.blender.org/infrastructure/mirror/wiki) and verifies the pinned SHA-256 before extracting it. A failed hash check stops installation.
+
 ## Local JSON protocol
 
 After `python tools/build.py --core-only`, save this small example as `input.json`. Run `node addon/runner.mjs < input.json` from a POSIX shell or `Get-Content -Raw input.json | node addon/runner.mjs` in PowerShell.

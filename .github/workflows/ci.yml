@@ -51,15 +51,24 @@ jobs:
           moon version --all | tee versions.txt
           grep -F "moonc v$MOONBIT_INSTALL_VERSION " versions.txt
       - name: Test the core, package consumer and Node bridge
-        if: runner.os != 'Linux'
         run: python tools/check.py
       - name: Fetch Blender 5.2.3 LTS and verify the official checksum
         if: runner.os == 'Linux'
         working-directory: ${{ runner.temp }}
         run: |
-          curl -fsSL --retry 3 https://download.blender.org/release/Blender5.2/blender-5.2.3-linux-x64.tar.xz -o blender.tar.xz
+          # https://projects.blender.org/infrastructure/mirror/wiki
+          # Some hosted runners get HTTP 403 from the main download host.
+          file=release/Blender5.2/blender-5.2.3-linux-x64.tar.xz
+          fetched=false
+          for mirror in mirrors.ocf.berkeley.edu/blender mirror.clarkson.edu/blender ftp.nluug.nl/graphics/blender; do
+            if curl --proto '=https' -fsSL --connect-timeout 15 --max-time 180 "https://$mirror/$file" -o blender.tar.xz; then
+              fetched=true
+              break
+            fi
+          done
+          if [ "$fetched" != true ]; then echo "No reachable Blender mirror"; exit 1; fi
           echo '78486c018b4443efe5e75ab54c290ed8c15abafd249b862c2c9ce2530a918eec  blender.tar.xz' | sha256sum --check
           tar -xf blender.tar.xz
-      - name: Test the core, packages and installed Blender extension
+      - name: Install the exact tested ZIP and verify Blender motion paths
         if: runner.os == 'Linux'
-        run: python tools/check.py --blender "$RUNNER_TEMP/blender-5.2.3-linux-x64/blender"
+        run: python tools/check.py --blender "$RUNNER_TEMP/blender-5.2.3-linux-x64/blender" --extension-zip dist/motion_delta-*.zip
