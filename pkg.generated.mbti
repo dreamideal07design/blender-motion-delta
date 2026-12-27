@@ -28,6 +28,20 @@ pub struct Comparison {
 }
 
 #derive(Eq)
+pub(all) enum FilterError {
+  InvalidTolerance
+  InvalidMinimumFrames
+}
+
+#derive(Eq)
+pub struct Interval {
+  first : Int32
+  last : Int32
+  peak : Peak
+}
+pub fn Interval::length(Self) -> Int32
+
+#derive(Eq)
 pub(all) enum MotionError {
   InvalidPointCount(Int32)
   SizeMismatch(before~ : Int32, after~ : Int32)
@@ -49,6 +63,13 @@ pub struct Profile {
   summary : Comparison
   frames : ReadOnlyArray[Statistics]
   points : ReadOnlyArray[Statistics]
+}
+pub fn Profile::intervals(Self, tolerance~ : Double, min_frames? : Int32, space? : Space) -> Result[Array[Interval], FilterError]
+
+#derive(Eq)
+pub(all) enum Space {
+  World
+  Adjusted
 }
 
 #derive(Eq)

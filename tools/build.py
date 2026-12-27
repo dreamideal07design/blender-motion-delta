@@ -15,6 +15,8 @@ ADDON = ROOT / "addon"
 SOURCES = (
     "moon.mod",
     "moon.pkg",
+    "intervals.mbt",
+    "intervals_test.mbt",
     "profile.mbt",
     "profile_test.mbt",
     "alignment.mbt",
