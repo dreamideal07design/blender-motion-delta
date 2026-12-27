@@ -2,6 +2,7 @@
 """Run local checks. Pass --blender PATH for an isolated, offline Blender test."""
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -53,14 +54,15 @@ def check_example(library):
         raise RuntimeError("Unexpected motion path result: " + paths.stdout)
 
 
-def check_consumer():
+def check_consumer(archive=None):
     """Use the packaged library in a second module, without contacting Mooncakes."""
     manifest = tomllib.loads((build.ROOT / "moon.mod").read_text("utf-8"))
     name, version = manifest["name"], manifest["version"]
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
-        run("moon", "package", "--frozen", "--target-dir", root / "output")
-        (archive,) = (root / "output/publish").glob("*.zip")
+        if archive is None:
+            run("moon", "package", "--frozen", "--target-dir", root / "output")
+            (archive,) = (root / "output/publish").glob("*.zip")
         expected = {item for item in build.SOURCES if not item.startswith("tools/")}
         expected.update(
             {
@@ -86,6 +88,9 @@ def check_consumer():
                 )
             package.extractall(root / "library")
 
+        published = tomllib.loads((root / "library/moon.mod").read_text("utf-8"))
+        if published["name"] != name or published["version"] != version:
+            raise RuntimeError("Library does not match the checked-out version")
         check_example(root / "library")
         client = root / "client"
         client.mkdir()
@@ -139,7 +144,8 @@ test "use grouped summaries from a separate module" {
         run("moon", "-C", root, "test", "client/checks", "--frozen", "--deny-warn")
 
 
-def check_zip(archive):
+def check_zip(archive, *, rebuild=True):
+    """Run both transport suites against files taken only from this bundle."""
     expected = set(build.RUNTIME) | {
         "LICENSE.txt",
         "licenses/moonbit-core-LICENSE.txt",
@@ -153,10 +159,23 @@ def check_zip(archive):
                 or bundle.testzip() is not None
             ):
                 raise RuntimeError("Unexpected extension archive contents")
-            bundle.extractall(td)
-        root = Path(td)
+            bundle.extractall(Path(td) / "addon")
+        root = Path(td) / "addon"
         for script in root.glob("*.py"):
             compile(script.read_bytes(), script.name, "exec")
+        bundled = tomllib.loads((root / "blender_manifest.toml").read_text("utf-8"))
+        local = tomllib.loads((build.ADDON / "blender_manifest.toml").read_text("utf-8"))
+        if (bundled["id"], bundled["version"]) != (local["id"], local["version"]):
+            raise RuntimeError("Extension does not match the checked-out version")
+        # Keep the test suite's relative imports. Never fall back to a local build.
+        for file in ("tools/runner.test.mjs", "tools/bridge_test.py", "docs/develop.md"):
+            destination = Path(td) / file
+            destination.parent.mkdir(exist_ok=True)
+            shutil.copyfile(build.ROOT / file, destination)
+        run("node", "--test", Path(td) / "tools/runner.test.mjs")
+        run(sys.executable, Path(td) / "tools/bridge_test.py")
+        if not rebuild:
+            return
         run(sys.executable, root / "sources/tools/build.py", "--core-only")
         if (root / "sources/addon/delta.mjs").read_bytes().replace(b"\r\n", b"\n") != (
             root / "delta.mjs"
@@ -221,14 +240,26 @@ def check_blender(exe, archive):
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--blender", help="Path to the Blender 5.2 executable")
-    parser.add_argument(
-        "--extension-zip", type=Path, help="Test just this trusted ZIP in Blender without rebuilding"
+    archive = parser.add_mutually_exclusive_group()
+    archive.add_argument(
+        "--extension-zip", type=Path, help="Test this trusted extension ZIP without recompiling it"
+    )
+    archive.add_argument(
+        "--library-zip", type=Path, help="Run the examples and consumer against a trusted library ZIP"
     )
     args = parser.parse_args()
+    if args.library_zip:
+        if args.blender:
+            parser.error("--library-zip cannot be combined with --blender")
+        check_consumer(args.library_zip.resolve(strict=True))
+        print("Packaged library checks passed.")
+        sys.exit(0)
     if args.extension_zip:
-        if not args.blender:
-            parser.error("--extension-zip requires --blender")
-        check_blender(args.blender, args.extension_zip.resolve(strict=True))
+        artifact = args.extension_zip.resolve(strict=True)
+        check_zip(artifact, rebuild=False)
+        if args.blender:
+            check_blender(args.blender, artifact)
+        print("Packaged extension checks passed.")
         sys.exit(0)
     run("moon", "version", "--all")
     run("node", "--version")
@@ -240,8 +271,6 @@ if __name__ == "__main__":
         run("moon", "test", "--target", target, "--frozen", "--deny-warn")
     check_consumer()
     build.build_js()
-    run("node", "--test", "tools/runner.test.mjs")
-    run(sys.executable, "tools/bridge_test.py")
     artifact = build.package()
     check_zip(artifact)
     if args.blender:

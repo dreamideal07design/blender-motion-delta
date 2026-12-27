@@ -4,6 +4,7 @@ on:
   push:
     branches: ["**"]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -17,7 +18,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-26]
+        # The MoonBit macOS compiler is arm64-only. Hosted arm64 queues can
+        # expire before a job starts. A manual run adds the native Mac build.
+        os: >-
+          ${{ fromJSON(github.event_name == 'workflow_dispatch'
+              && '["ubuntu-24.04","windows-2025","macos-26"]'
+              || '["ubuntu-24.04","windows-2025"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -72,3 +78,33 @@ jobs:
       - name: Install the exact tested ZIP and verify Blender motion paths
         if: runner.os == 'Linux'
         run: python tools/check.py --blender "$RUNNER_TEMP/blender-5.2.3-linux-x64/blender" --extension-zip dist/motion_delta-*.zip
+      - name: Pass the verified extension to the macOS runtime job
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: tested-extension
+          path: dist/motion_delta-*.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  macos-runtime:
+    needs: verify
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@v8
+        with:
+          name: tested-extension
+          path: dist
+          digest-mismatch: error
+      - name: Run the Linux-built extension's transport tests without a compiler
+        run: python tools/check.py --extension-zip dist/motion_delta-*.zip

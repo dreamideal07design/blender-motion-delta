@@ -32,7 +32,18 @@ The third command includes all of the above. It validates and installs the ZIP i
 
 For the MoonBit library alone, run `moon test --frozen` and `moon package --frozen`. The latter writes a local archive. Its allowlist excludes the Blender adapter, rig, media and build scripts. To inspect MoonBit line coverage use `moon coverage clean`, `moon test --enable-coverage --frozen` and `moon coverage report -f full_summary`. Executable examples are exercised separately by `tools/check.py`.
 
-To test a trusted, already-built ZIP without compiling again, use `python tools/check.py --blender "/path/to/blender" --extension-zip dist/motion_delta-0.2.0.zip`. The Linux job runs the core tests first, downloads Blender from a [listed mirror](https://projects.blender.org/infrastructure/mirror/wiki) and verifies the pinned SHA-256 before extracting it. A failed hash check stops installation.
+### Verify the release downloads
+
+Use a checkout of the same tag. The commands below use the files inside the **trusted ZIPs**. The extension tests need Python and Node.js, without a MoonBit compiler or an existing build. The library test needs Python and MoonBit. Add `--blender "/path/to/blender"` to the extension command for an isolated install and motion path check.
+
+```sh
+python tools/check.py --extension-zip motion_delta-0.2.0.zip
+python tools/check.py --library-zip motion_delta-moonbit-0.2.0.zip
+```
+
+On push and pull requests Linux and Windows compile the three targets. Linux also downloads Blender from a [listed mirror](https://projects.blender.org/infrastructure/mirror/wiki), verifies the pinned SHA-256 and tests the extension. A failed hash check stops installation. An Intel Mac job then runs the Node and Python transport tests on that same Linux-built ZIP. It checks the packaged runtime, without running Blender or compiling MoonBit on the Mac.
+
+For an additional native Apple Silicon compiler check, select **Actions → Test and package → Run workflow**. This adds the macOS arm64 build to the matrix. The [macOS toolchain](https://www.moonbitlang.com/download) needs Apple Silicon. Hosted arm64 jobs can [expire while queued](https://github.com/actions/runner-images/issues/15291). A canceled run gives no test result.
 
 ## Local JSON protocol
 
