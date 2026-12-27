@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Exercise the installed extension on examples/Probe.blend without saving it."""
 
+import csv
 import math
 import os
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -107,6 +109,43 @@ def bounds(result):
     return [(r["first"], r["last"], r["peak"]["frame"]) for r in result["intervals"]]
 
 
+def verify_paths(result, edit):
+    """Compare every reduction to Blender's own independently baked paths."""
+    filename, = sys.argv[sys.argv.index("--") + 1:]
+    with open(filename, newline="", encoding="utf-8") as stream:
+        rows = list(csv.reader(stream))[1:]
+    paths = {(s, name, tip, int(f)): tuple(map(float, xyz))
+             for s, name, tip, f, *xyz in rows}
+    assert len(paths) == len(rows) == 3 * 96 * 4
+    points = [(n, t) for n in ("Amber", "Cyan") for t in ("HEADS", "TAILS")]
+    assert result["span"] == (1, 96)
+    for space, x in [("world", 0), ("adjusted", 0.625)]:
+        # Use the intended translation, independent of the fitted result.
+        values = {}
+        for f in range(1, 97):
+            for i, (n, t) in enumerate(points):
+                bx, by, bz = paths["Base", n, t, f]
+                values[f, i] = math.dist((bx + x, by, bz), paths[edit, n, t, f])
+
+        def check(stats, subset):
+            peak = stats[space]
+            i = points.index((peak["bone"], "TAILS" if peak["tip"] else "HEADS"))
+            assert abs(peak["value"] - subset[peak["frame"], i]) < 1e-6
+            assert abs(peak["value"] - max(subset.values())) < 1e-6
+            if space + "_rms" in stats:
+                rms = math.sqrt(math.fsum(v*v for v in subset.values()) / len(subset))
+                assert abs(stats[space + "_rms"] - rms) < 1e-6
+
+        check(result, values)
+        for f, stats in enumerate(result["frames"], start=1):
+            check(stats, {k:v for k,v in values.items() if k[0] == f})
+        for i, stats in enumerate(result["points"]):
+            check(stats, {k:v for k,v in values.items() if k[1] == i})
+        for i, group in enumerate(result["groups"]):
+            check(group["stats"], {k:v for k,v in values.items() if k[1] // 2 == i})
+    print(edit, "motion paths agree on global, 96 frame, 4 point and 2 group summaries")
+
+
 def reject_compare(message, preview=False):
     saved = scene.frame_current, scene.frame_subframe
     try:
@@ -153,6 +192,7 @@ a.mute = False
 assert any("重新对比" in text for text in labels())
 assert not any("回看第" in text for text in labels())
 result = compare("A")
+verify_paths(result, "A")
 peak = result["adjusted"]
 assert (peak["bone"], peak["tip"], peak["frame"]) == ("Amber", True, 67)
 assert abs(peak["value"] - 0.113984556) < 1e-6
@@ -235,6 +275,7 @@ b.mute = False
 assert any("重新对比" in text for text in labels())
 reject_jump(67)  # A previous peak is invalid after changing NLA tracks.
 result = compare("B")
+verify_paths(result, "B")
 assert not result["intervals"] and not any(g["intervals"] for g in result["groups"])
 assert math.dist(result["shift"], [0.625, 0, 0]) < 1e-6
 assert result["adjusted"]["value"] < 1e-6

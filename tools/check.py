@@ -162,6 +162,13 @@ def check_blender(exe, archive):
             archive,
             env=env,
         )
+        # Bake independent motion paths in a separate process without loading
+        # the extension. Never write the source .blend or the user's preferences.
+        reference = tmp / "motion-paths.csv"
+        run(
+            *base, "examples/Probe.blend", "--python-exit-code", "1",
+            "--python", "examples/probe_paths.py", "--", reference, env=env,
+        )
         run(
             *base,
             "examples/Probe.blend",
@@ -169,6 +176,8 @@ def check_blender(exe, archive):
             "1",
             "--python",
             "tools/blender_test.py",
+            "--",
+            reference,
             env=env,
         )
 
@@ -181,8 +190,9 @@ if __name__ == "__main__":
     run("node", "--version")
     run("moon", "fmt", "--check")
     check_api()
-    for target in ("wasm-gc", "js"):
+    for target in ("wasm-gc", "js", "wasm"):
         run("moon", "check", "--target", target, "--frozen", "--deny-warn")
+        run("moon", "build", "examples/review", "--target", target, "--frozen", "--deny-warn")
         run("moon", "test", "--target", target, "--frozen", "--deny-warn")
     check_consumer()
     build.build_js()
