@@ -130,3 +130,39 @@ test "the bridge reports reference agreement instead of fitting a silent fallbac
   let fixed = @js.review(a, b, 3, "{\"tolerance\":0,\"translation\":[5,0,0]}")
   assert_true(@json.parse(fixed) is { "reference": Null, .. })
 }
+
+///|
+test "optional replay reports both retained differences without replacing the first pass" {
+  let a = FixedArray::make(9, 0.0)
+  let b : FixedArray[Double] = [0, 0, 0, 0, 1, 0, 0, 0, 0]
+  let c : FixedArray[Double] = [0, 0, 0, 0, 0, 0, 0, 2, 0]
+  let opts = "{\"tolerance\":0}"
+  assert_true(
+    @json.parse(@js.review(a, b, 1, opts))
+    is { "repeat": Null, "second_shift": Null, .. },
+  )
+  assert_true(
+    @json.parse(@js.recheck(a, b, c, 1, opts))
+    is {
+      "repeat": {
+        "first_only": 1,
+        "second_only": 1,
+        "first_mismatch": 1,
+        "spread": { "frame": 2, "point": 0, "value": 2, .. },
+        ..
+      },
+      "second_shift": [0, 0, 0],
+      "intervals": [{ "first": 1, "last": 1, .. }],
+      "groups": [],
+      ..
+    },
+  )
+  for
+    r in [
+      @js.recheck(a, b, [], 1, opts),
+      @js.recheck(a, b, c, 1, "{\"tolerance\":-1}"),
+      @js.recheck(a, b, c, 1, "{\"tolerance\":0,\"min_frames\":0}"),
+    ] {
+    assert_true(@json.parse(r) is { "error": _, .. })
+  }
+}

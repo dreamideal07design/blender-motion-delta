@@ -4,6 +4,8 @@ package "dreamideal07design/motion_delta/bindings/js"
 // Values
 pub fn compare(FixedArray[Double], FixedArray[Double], Int32) -> FixedArray[Double]
 
+pub fn recheck(FixedArray[Double], FixedArray[Double], FixedArray[Double], Int32, String) -> String
+
 pub fn review(FixedArray[Double], FixedArray[Double], Int32, String) -> String
 
 // Errors

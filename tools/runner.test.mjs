@@ -103,3 +103,43 @@ test('invalid review options cannot fall back to the legacy reply or leak input'
   }
   assert.doesNotMatch(run('{"private-name":').stderr, /private-name/)
 })
+
+test('a replay can disagree on one group despite identical global intervals', () => {
+  const request = {
+    a: Array(12).fill(0), b: [0,0,0, 0,0,0, 1,0,0, 0,0,0], points: 2,
+    review: { tolerance: 0, group_size: 1 },
+  }
+  const ordinary = JSON.parse(run(JSON.stringify(request)).stdout)
+  assert.equal(ordinary.repeat, null)
+  const replay = request.b.slice()
+  replay[11] = 2
+  const result = run(JSON.stringify({ ...request, repeat: replay }))
+  assert.equal(result.status, 0, result.stderr)
+  const data = JSON.parse(result.stdout)
+  for (const k of ['summary', 'frames', 'points', 'intervals', 'reference']) {
+    assert.deepEqual(data[k], ordinary[k])
+  }
+  assert.equal(data.repeat.first_mismatch, null)
+  assert.deepEqual(data.second_shift, [0,0,0])
+  assert.equal(data.groups[0].repeat.spread.value, 0)
+  assert.deepEqual(data.groups[1].intervals, [])
+  assert.deepEqual(data.groups[1].repeat, {
+    spread: { value: 2, frame: 1, point: 1 },
+    first_only: 0, second_only: 1, first_mismatch: 1,
+  })
+})
+
+test('an invalid second pass cannot degrade to a single comparison', () => {
+  const data = { a: [0,0,0], b: [0,0,0], points: 1 }
+  const withRepeat = { ...data, repeat: [0,1,0] }
+  for (const input of [
+    JSON.stringify(withRepeat), ...[null, [], [0,'1',0], [0,0]].map(repeat =>
+      JSON.stringify({ ...data, repeat, review: { tolerance: 0 } })),
+    '{"a":[0,0,0],"b":[0,0,0],"points":1,"repeat":[0,1e999,0],"review":{"tolerance":0}}',
+  ]) {
+    const result = run(input)
+    assert.equal(result.status, 1)
+    assert.equal(result.stdout, '')
+    assert.ok(result.stderr)
+  }
+})

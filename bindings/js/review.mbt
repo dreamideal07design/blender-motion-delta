@@ -58,6 +58,38 @@ pub fn review(
   points : Int32,
   settings : String,
 ) -> String {
+  describe(before, after, None, points, settings)
+}
+
+///|
+/// A second capture of the edited motion adds repeatability diagnostics.
+#export_name("recheck")
+pub fn recheck(
+  before : FixedArray[Double],
+  first : FixedArray[Double],
+  second : FixedArray[Double],
+  points : Int32,
+  settings : String,
+) -> String {
+  describe(before, first, Some(second), points, settings)
+}
+
+///|
+fn filter_error(e : @motion_delta.FilterError) -> String {
+  match e {
+    InvalidTolerance => error_json("Expected a finite nonnegative tolerance")
+    InvalidMinimumFrames => error_json("Minimum duration must be positive")
+  }
+}
+
+///|
+fn describe(
+  before : FixedArray[Double],
+  after : FixedArray[Double],
+  again : FixedArray[Double]?,
+  points : Int32,
+  settings : String,
+) -> String {
   guard options(settings) is Some(opts) else {
     return error_json("Invalid review settings")
   }
@@ -84,15 +116,46 @@ pub fn review(
         _ => return error_json("Choose a point or a mean/median estimator")
       }
   }
+  let mut check : @motion_delta.Recheck? = None
+  let min_frames = opts.min_frames.unwrap_or(1)
   let measured : Result[
     (@motion_delta.Profile, ReadOnlyArray[@motion_delta.Group]),
     @motion_delta.MotionError,
-  ] = match opts.group_size {
-    None =>
+  ] = match (again, opts.group_size) {
+    (Some(extra), _) =>
+      match
+        @motion_delta.recheck(
+          before,
+          after,
+          extra,
+          points,
+          group_size=opts.group_size.unwrap_or(points),
+          tolerance=opts.tolerance,
+          min_frames~,
+          space~,
+          alignment~,
+        ) {
+        Err(BadFilter(e)) => return filter_error(e)
+        Err(BadSamples(e)) => Err(e)
+        Ok(r) => {
+          check = Some(r)
+          Ok(
+            (
+              r.primary.full,
+              if opts.group_size is Some(_) {
+                r.primary.groups
+              } else {
+                []
+              },
+            ),
+          )
+        }
+      }
+    (None, None) =>
       @motion_delta.profile(before, after, points, alignment~).map(fn(p) {
         (p, [])
       })
-    Some(group_size) =>
+    (None, Some(group_size)) =>
       @motion_delta.grouped_profile(
         before,
         after,
@@ -117,11 +180,23 @@ pub fn review(
         },
       )
   }
-  match encode(p, groups, opts.tolerance, opts.min_frames.unwrap_or(1), space) {
+  match encode(p, groups, opts.tolerance, min_frames, space, check) {
     Ok(json) => json.stringify()
-    Err(InvalidTolerance) =>
-      error_json("Expected a finite nonnegative tolerance")
-    Err(InvalidMinimumFrames) => error_json("Minimum duration must be positive")
+    Err(e) => filter_error(e)
+  }
+}
+
+///|
+fn replay_json(check : @motion_delta.Repeatability?) -> Json {
+  guard check is Some(r) else { return Json::null() }
+  {
+    "spread": Json(r.spread),
+    "first_only": Json(r.first_only),
+    "second_only": Json(r.second_only),
+    "first_mismatch": match r.first_mismatch {
+      Some(frame) => Json(frame)
+      None => Json::null()
+    },
   }
 }
 
@@ -134,6 +209,7 @@ fn encode(
   tolerance : Double,
   min_frames : Int32,
   space : @motion_delta.Space,
+  check : @motion_delta.Recheck?,
 ) -> Result[Json, @motion_delta.FilterError] {
   let reference : Json = match p.reference {
     None => Json::null()
@@ -150,7 +226,7 @@ fn encode(
     }
   }
   let reports : Array[Json] = []
-  for group in groups {
+  for i, group in groups {
     let intervals = match group.intervals(tolerance~, min_frames~, space~) {
       Ok(runs) => runs
       Err(e) => return Err(e)
@@ -160,6 +236,7 @@ fn encode(
       "last_point": Json(group.last_point),
       "stats": Json(group.stats),
       "intervals": Json(intervals),
+      "repeat": replay_json(check.map(fn(c) { c.groups[i] })),
     })
   }
   let runs = match p.intervals(tolerance~, min_frames~, space~) {
@@ -173,6 +250,11 @@ fn encode(
     "points": Json(p.points),
     "intervals": Json(runs),
     "groups": Json(reports),
+    "repeat": replay_json(check.map(fn(c) { c.overall })),
+    "second_shift": match check {
+      Some(c) => Json(c.second_shift)
+      None => Json::null()
+    },
   }
   Ok(result)
 }
