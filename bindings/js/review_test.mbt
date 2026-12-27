@@ -60,7 +60,8 @@ test "the report fails closed on malformed configuration" {
       "{\"tolerance\":0,\"min_frames\":0}", "{\"tolerance\":1,\"point\":1}", "{\"tolerance\":1,\"frame\":-1}",
       "{\"tolerance\":0,\"min_frame\":1}", "{\"tolerance\":0,\"point\":0.5}", "{\"tolerance\":0,\"frame\":4294967296}",
       "{\"tolerance\":0,\"frame\":0,\"translation\":[0,0,0]}", "{\"tolerance\":0,\"translation\":[1,0]}",
-      "{\"tolerance\":0,\"translation\":[1,0,0,0]}",
+      "{\"tolerance\":0,\"translation\":[1,0,0,0]}", "{\"tolerance\":0,\"group_size\":2}",
+      "{\"tolerance\":-1,\"group_size\":1}",
     ] {
     let r = @js.review(a, a, 1, text)
     assert_true(@json.parse(r) is { "error": _, .. }, msg=text)
@@ -83,4 +84,29 @@ test "the report describes data errors without returning partial values" {
     ] {
     assert_true(@json.parse(r) is { "error": _, .. })
   }
+}
+
+///|
+test "group results cross the bridge without shipping another copy of every frame" {
+  let a = FixedArray::make(12, 0.0)
+  let b : FixedArray[Double] = [0, 0, 0, 0, 0, 0, 2, 0, 0, 2, 3, 4]
+  let r = @js.review(a, b, 4, "{\"group_size\":2,\"tolerance\":0,\"point\":0}")
+  assert_true(
+    @json.parse(r)
+    is {
+      "groups": [
+        { "first_point": 0, "last_point": 1, "intervals": [], .. },
+        {
+          "first_point": 2,
+          "last_point": 3,
+          "stats": { "adjusted": { "point": 3, .. }, .. },
+          "intervals": [
+            { "first": 0, "last": 0, "peak": { "point": 3, .. }, .. },
+          ],
+          ..
+        },
+      ],
+      ..
+    },
+  )
 }

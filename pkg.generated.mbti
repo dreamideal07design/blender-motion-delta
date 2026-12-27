@@ -12,6 +12,8 @@ pub fn analyze_with(FixedArray[Double], FixedArray[Double], Int32, Alignment) ->
 
 pub fn compare(FixedArray[Double], FixedArray[Double], Int32) -> FixedArray[Double]
 
+pub fn grouped_profile(FixedArray[Double], FixedArray[Double], Int32, group_size~ : Int32, alignment? : Alignment) -> Result[GroupedProfile, MotionError]
+
 pub fn profile(FixedArray[Double], FixedArray[Double], Int32, alignment? : Alignment) -> Result[Profile, MotionError]
 
 // Errors
@@ -37,6 +39,19 @@ pub(all) enum FilterError {
   InvalidMinimumFrames
 }
 
+pub struct Group {
+  first_point : Int32
+  last_point : Int32
+  stats : Statistics
+  frames : ReadOnlyArray[Statistics]
+}
+pub fn Group::intervals(Self, tolerance~ : Double, min_frames? : Int32, space? : Space) -> Result[Array[Interval], FilterError]
+
+pub struct GroupedProfile {
+  full : Profile
+  groups : ReadOnlyArray[Group]
+}
+
 #derive(Eq, @json.ToJson)
 pub struct Interval {
   first : Int32
@@ -48,6 +63,7 @@ pub fn Interval::length(Self) -> Int32
 #derive(Eq)
 pub(all) enum MotionError {
   InvalidPointCount(Int32)
+  InvalidGroupSize(Int32)
   SizeMismatch(before~ : Int32, after~ : Int32)
   IncompleteFrames
   InvalidReferenceFrame(Int32)

@@ -86,19 +86,21 @@ fn Reductions::add(
 }
 
 ///|
+fn Reductions::finish(self : Reductions, count : Int32) -> Statistics {
+  {
+    world: self.world.peak,
+    adjusted: self.adjusted.peak,
+    world_rms: self.world.rms(count),
+    adjusted_rms: self.adjusted.rms(count),
+  }
+}
+
+///|
 fn finish(
   rows : FixedArray[Reductions],
   count : Int32,
 ) -> ReadOnlyArray[Statistics] {
-  ReadOnlyArray::makei(rows.length(), fn(i) {
-    let row = rows[i]
-    {
-      world: row.world.peak,
-      adjusted: row.adjusted.peak,
-      world_rms: row.world.rms(count),
-      adjusted_rms: row.adjusted.rms(count),
-    }
-  })
+  ReadOnlyArray::makei(rows.length(), fn(i) { rows[i].finish(count) })
 }
 
 ///|
@@ -115,11 +117,20 @@ pub fn profile(
     Err(e) => return Err(e)
     Ok(pair) => pair
   }
+  pair.reduce(fn(_, _, _, _) { () })
+}
+
+///|
+fn Pair::reduce(
+  pair : Pair,
+  observe : (Int32, Int32, Double, Double) -> Unit,
+) -> Result[Profile, MotionError] {
   let rows = reductions(pair.frames)
   let columns = reductions(pair.points)
   let result = pair.scan(fn(f, p, w, r) {
     rows[f].add(f, p, w, r)
     columns[p].add(f, p, w, r)
+    observe(f, p, w, r)
   })
   match result {
     Err(e) => Err(e)

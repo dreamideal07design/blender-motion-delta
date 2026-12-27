@@ -18,6 +18,8 @@ pub(all) enum Alignment {
 #derive(Eq)
 pub(all) enum MotionError {
   InvalidPointCount(Int32)
+  /// A group must contain a positive number of points and tile the frame.
+  InvalidGroupSize(Int32)
   SizeMismatch(before~ : Int32, after~ : Int32)
   /// At least one frame is required, with three coordinates per point.
   IncompleteFrames

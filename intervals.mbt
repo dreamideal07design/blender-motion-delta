@@ -41,6 +41,16 @@ pub fn Profile::intervals(
   min_frames~ : Int32 = 1,
   space~ : Space = Adjusted,
 ) -> Result[Array[Interval], FilterError] {
+  find_intervals(self.frames, tolerance, min_frames, space)
+}
+
+///|
+fn find_intervals(
+  frames : ReadOnlyArray[Statistics],
+  tolerance : Double,
+  min_frames : Int32,
+  space : Space,
+) -> Result[Array[Interval], FilterError] {
   if !tolerance.is_finite() || tolerance < 0.0 {
     return Err(InvalidTolerance)
   }
@@ -49,14 +59,14 @@ pub fn Profile::intervals(
   }
   let spans : Array[Interval] = []
   let mut first = 0
-  let mut peak = self.summary.world
+  let mut peak = frames[0].world
   // first == i means there is no pending run before frame i.
   fn close(next : Int32) -> Unit {
     if next - first >= min_frames {
       spans.push({ first, last: next - 1, peak, })
     }
   }
-  for i, frame in self.frames {
+  for i, frame in frames {
     let current = match space {
       World => frame.world
       Adjusted => frame.adjusted
@@ -68,6 +78,6 @@ pub fn Profile::intervals(
       peak = current
     }
   }
-  close(self.frames.length())
+  close(frames.length())
   Ok(spans)
 }

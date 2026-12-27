@@ -5,6 +5,7 @@
 priv struct Settings {
   tolerance : Double
   min_frames : Int32?
+  group_size : Int32?
   space : String?
   frame : Int32?
   point : Int32?
@@ -33,6 +34,7 @@ fn options(text : String) -> Settings? {
     match key {
       "tolerance"
       | "min_frames"
+      | "group_size"
       | "space"
       | "frame"
       | "point"
@@ -76,12 +78,30 @@ pub fn review(
         Some(point) => Anchor(frame~, point~)
       }
   }
-  let p = match @motion_delta.profile(before, after, points, alignment~) {
-    Ok(p) => p
+  let measured : Result[
+    (@motion_delta.Profile, ReadOnlyArray[@motion_delta.Group]),
+    @motion_delta.MotionError,
+  ] = match opts.group_size {
+    None =>
+      @motion_delta.profile(before, after, points, alignment~).map(fn(p) {
+        (p, [])
+      })
+    Some(group_size) =>
+      @motion_delta.grouped_profile(
+        before,
+        after,
+        points,
+        group_size~,
+        alignment~,
+      ).map(fn(g) { (g.full, g.groups) })
+  }
+  let (p, groups) = match measured {
+    Ok(pair) => pair
     Err(e) =>
       return error_json(
         match e {
           InvalidPointCount(_) => "Invalid point count"
+          InvalidGroupSize(_) => "Group size must divide the point count"
           SizeMismatch(..) | IncompleteFrames =>
             "Expected matching complete frames"
           InvalidReferenceFrame(_) => "Reference frame outside clip"
@@ -91,23 +111,47 @@ pub fn review(
         },
       )
   }
-  let runs = match
-    p.intervals(
-      tolerance=opts.tolerance,
-      min_frames=opts.min_frames.unwrap_or(1),
-      space~,
-    ) {
-    Ok(runs) => runs
+  match encode(p, groups, opts.tolerance, opts.min_frames.unwrap_or(1), space) {
+    Ok(json) => json.stringify()
     Err(InvalidTolerance) =>
-      return error_json("Expected a finite nonnegative tolerance")
-    Err(InvalidMinimumFrames) =>
-      return error_json("Minimum duration must be positive")
+      error_json("Expected a finite nonnegative tolerance")
+    Err(InvalidMinimumFrames) => error_json("Minimum duration must be positive")
+  }
+}
+
+///|
+// Keep per-group frame arrays on the MoonBit side. The UI needs just the
+// summary and jump targets for each group, plus one global frame timeline.
+fn encode(
+  p : @motion_delta.Profile,
+  groups : ReadOnlyArray[@motion_delta.Group],
+  tolerance : Double,
+  min_frames : Int32,
+  space : @motion_delta.Space,
+) -> Result[Json, @motion_delta.FilterError] {
+  let reports : Array[Json] = []
+  for group in groups {
+    let intervals = match group.intervals(tolerance~, min_frames~, space~) {
+      Ok(runs) => runs
+      Err(e) => return Err(e)
+    }
+    reports.push({
+      "first_point": Json(group.first_point),
+      "last_point": Json(group.last_point),
+      "stats": Json(group.stats),
+      "intervals": Json(intervals),
+    })
+  }
+  let runs = match p.intervals(tolerance~, min_frames~, space~) {
+    Ok(runs) => runs
+    Err(e) => return Err(e)
   }
   let result : Json = {
     "summary": Json(p.summary),
     "frames": Json(p.frames),
     "points": Json(p.points),
     "intervals": Json(runs),
+    "groups": Json(reports),
   }
-  result.stringify()
+  Ok(result)
 }
