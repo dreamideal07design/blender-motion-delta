@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { compare } from '../addon/delta.mjs'
@@ -9,6 +10,20 @@ const runner = fileURLToPath(new URL('../addon/runner.mjs', import.meta.url))
 function run(input) {
   return spawnSync(process.execPath, [runner], { input, encoding: 'utf8', timeout: 10000 })
 }
+
+test('the documented JSON example exercises grouped anchor alignment', () => {
+  const guide = readFileSync(new URL('../docs/develop.md', import.meta.url), 'utf8')
+  const sample = guide.split('```json')[1].split('```')[0]
+  const result = run(sample)
+  assert.equal(result.status, 0, result.stderr)
+  const data = JSON.parse(result.stdout)
+  const peak = { value: 5, frame: 1, point: 1 }
+  assert.deepEqual(data.summary.shift, [2, 0, 0])
+  assert.deepEqual(data.reference, { frame: 0, within: 2, total: 2 })
+  assert.deepEqual(data.summary.adjusted, peak)
+  assert.deepEqual(data.intervals, [{ first: 1, last: 1, peak }])
+  assert.deepEqual(data.groups[0].intervals, data.intervals)
+})
 
 test('stdin/stdout preserve the nine values and zero-based indices', () => {
   const result = run(JSON.stringify({

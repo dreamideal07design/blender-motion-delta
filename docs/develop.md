@@ -1,50 +1,79 @@
 # Build and verify Motion Delta
 
-[Blender walkthrough](../.github/README.md) · [中文操作](zh.md) · [MoonBit API and standalone example](../README.md)
+[Blender walkthrough](../.github/README.md) · [中文](zh.md) · [MoonBit library](../README.md) · [Release history](../CHANGELOG.md)
 
-Use the full source tree for these commands. The library archive contains only the MoonBit component. Run from the repository root with Python 3.11 or newer. The tested build used Python 3.13, Node.js 24.19, Blender 5.2.3 LTS and `moonc v1.0.0-rc3+59b6157b9` on Windows. Put `moon` and `node` on PATH. For a custom MoonBit toolchain, point `MOON_TOOLCHAIN_ROOT` at the directory containing `bin` and `lib/core`.
+## What runs where
 
-## Build the extension
+| Component | Responsibility |
+| --- | --- |
+| [MoonBit](../pkg.generated.mbti) | Match labeled rows, choose one translation, measure 3D displacements, calculate peaks and RMS, and find intervals globally or by group |
+| [MoonBit JS binding](../bindings/js/review.mbt) | Validate review settings and serialize the typed results |
+| [Node runner](../addon/runner.mjs) | Carry one JSON request and response over local standard streams |
+| [Blender adapter](../addon/__init__.py) | Sample evaluated endpoints, track session settings and display scene-frame jump targets |
+| [Build and checks](../tools/check.py) | Compile, package, run an independent client and test installation in a disposable configuration |
+
+The MoonBit library runs on its own. To build the Blender extension use a full source checkout, Python 3.11 or newer, and `moon` on PATH. Tests also need Node.js 24. CI uses Python 3.13 and `moonc v1.0.0-rc3+59b6157b9`. For a custom toolchain, set `MOON_TOOLCHAIN_ROOT` to the folder containing `bin` and `lib/core`. The [workflow](../.github/workflows/ci.yml) shows the exact version pin.
+
+## Build and check
+
+Run these commands from the repository root.
 
 ```sh
 python tools/build.py
-```
-
-The build compiles [the JS binding](../bindings/js/export.mbt), copies its output to `addon/delta.mjs` and writes `dist/motion_delta-0.1.1.zip`. Install that ZIP from disk in Blender. The extension invokes a local Node process, even when installed from a prebuilt ZIP. It needs no Python packages or npm install. If the panel cannot find Node, check the environment inherited by Blender and restart it.
-
-## Run the tests
-
-```sh
 python tools/check.py
 python tools/check.py --blender "/path/to/blender"
 ```
 
-The first command checks formatting, public interfaces, JS and Wasm GC tests, a separately packaged library consumer, runner input validation and extension contents. It rebuilds the JavaScript from the source inside the ZIP and compares it with the bundled runtime. This is the command configured in [CI](../.github/workflows/ci.yml).
+The build compiles the JS binding in release mode, copies the result to `addon/delta.mjs` and writes `dist/motion_delta-0.2.0.zip`. Leave the ZIP compressed for installation. No Python dependencies or npm packages are required.
 
-The second command adds Blender tests in a temporary, offline configuration. Use the actual Blender executable path. It validates and installs the ZIP, opens [Probe.blend](../examples/Probe.blend), checks the operators, reads panel labels through a test layout, checks invalid inputs and exercises full and partial ranges. It does not save the scene or change the regular extension directory. It does not test mouse interactions.
+The second command checks formatting, generated interfaces, compilation and tests for `wasm-gc`, `js` and `wasm`. It runs both examples from a newly packaged archive, compiles an independent consumer from the README and tests the public API from another package. It also checks the Node protocol, frame offsets, invalid responses and large inputs, then rebuilds the bundled JS from the source inside the extension ZIP.
 
-The public JS bridge accepts a single JSON object on stdin containing `a`, `b` and `points`. Buffers have frame → point → XYZ order. It emits a nine-number JSON array. See [the library contract](../README.md). Blender uses two points per selected bone and converts zero-based frame indices to scene frames. The panel uses the first frame of the active comparison interval to estimate one constant displacement.
+The third command includes all of the above. It validates and installs the ZIP into temporary Blender directories. Background Blender runs offline with factory settings and automatic script execution disabled. One process independently bakes motion paths. Another tests the installed extension on the same scene, including NLA switches, a changed reference, preview offsets, stale buttons, multiple intervals, long lists and failed scans. Panel draw calls are checked with a recording layout. This covers the text and operator choices. A human should still check graphical layout and discoverability in the viewport.
 
-## Independently check the illustrated example
+For the MoonBit library alone, run `moon test --frozen` and `moon package --frozen`. The latter writes a local archive. Its allowlist excludes the Blender adapter, rig, media and build scripts. To inspect MoonBit line coverage use `moon coverage clean`, `moon test --enable-coverage --frozen` and `moon coverage report -f full_summary`. Executable examples are exercised separately by `tools/check.py`.
 
-With Blender on PATH, this command needs neither the extension nor Node.
+## Local JSON protocol
 
-```sh
-blender --background --factory-startup --disable-autoexec --offline-mode examples/Probe.blend --python-exit-code 1 --python examples/probe_paths.py
+After `python tools/build.py --core-only`, save this small example as `input.json`. Run `node addon/runner.mjs < input.json` from a POSIX shell or `Get-Content -Raw input.json | node addon/runner.mjs` in PowerShell.
+
+```json
+{
+  "points": 2,
+  "a": [0,0,0, 1,0,0, 0,0,0, 1,0,0],
+  "b": [2,0,0, 3,0,0, 2,0,0, 3,3,4],
+  "review": {"tolerance": 0.001, "group_size": 2, "point": 0}
+}
 ```
 
-Append `-- paths.csv` to create a new CSV. The [reference script](../examples/probe_paths.py) reads Blender Motion Paths at both ends of two bones in three states over 96 frames. It uses the intended X shift of +0.625 directly. The add-on instead estimates that shift from the first frame. The answers should agree within 0.000001 Blender units.
+The adjustment is (2, 0, 0). The adjusted peak is 5 at zero-based frame 1, point 1. There is one matching interval from 1 through 1.
 
-| Edit | Reference path check | Add-on, adjusted |
+- `a` and `b` are flattened frame-major XYZ arrays. `points` counts points per frame, not components or bones. See [input requirements](../README.md#choose-an-input).
+- Omit `review` to receive the original nine-number array. Include it to receive `summary`, `reference`, `frames`, `points`, `groups` and `intervals`. Every interval includes `first`, `last` and `peak`. Each peak includes `value`, `frame` and `point`.
+- `review.tolerance` is required and nonnegative. Optional `min_frames` defaults to 1, `space` to `"adjusted"`. Use `"world"` for raw motion.
+- For a fitted shift the optional reference `frame` defaults to 0. Choose `estimator` (`"mean"` or `"median"`) or a zero-based `point`. For a known shift specify only `translation` as an XYZ array in place of the fitting options. `reference` is null for this mode.
+- Optional `group_size` must be a positive divisor of `points`. Group reports include inclusive point bounds, statistics and intervals. The full group timelines remain available through the MoonBit API.
+- Each invocation consumes one trusted local request. Invalid input returns a nonzero exit and a diagnostic on stderr. No network service is started.
+
+## Reproduce the independent measurement
+
+Use a new CSV filename. The script refuses to overwrite an existing file. This command needs Blender 5.2 and the full checkout, with no extension or Node process required.
+
+```sh
+blender --background --factory-startup --disable-autoexec --offline-mode \
+  examples/Probe.blend --python-exit-code 1 --python examples/probe_paths.py -- paths.csv
+```
+
+[The script](../examples/probe_paths.py) uses Blender's native head and tail motion paths for three states. It compares against the known +0.625 BU X shift independently of the add-on's estimate. The CSV contains 1,152 records plus a header. The [standalone paths example](../examples/paths/main.mbt) includes the planar Cyan head and Amber tail from frames 66–68 in Base and A.
+
+| Edit | Independent reference | Extension with first-frame mean |
 | --- | --- | --- |
-| A | 0.11398456 at the Amber tail on frame 67 | 0.11398462 at the same point and frame |
-| B | below 0.000001 | below 0.000001 |
+| A | 0.11398456 BU at Amber tail, frame 67 | 0.11398462 BU at the same point and frame |
+| B | Below 0.000001 BU | Below 0.000001 BU |
 
-Exact floating-point values can vary. No contact labels are involved. The graphic plots the XY projection of this planar sample. The residual curve is the maximum distance across the four endpoints on each frame. The tip detail uses an 8× linear zoom at frame 67. The graph is explanatory artwork and is not in the sidebar.
+Small differences reflect floating-point precision. The automated check compares all 96 frame summaries, four endpoint summaries, two bone summaries and the global peaks on each edit, in both spaces, within 0.000001 BU. The explanatory GIFs show the XY projection of this planar sample with an 8× close-up at the peak.
 
-## Package boundaries and sources
+## Sources and licenses
 
-- `moon package --frozen` builds a local library archive. It does not publish anything. This source snapshot omits a public repository URL, so Moon may warn about the missing field.
-- The Python adapter, JS runner, MoonBit core, synthetic rig, documentation and example figures are distributed under [GPL-3.0-or-later](../LICENSE). No third-party animation, client rig or external dataset was used.
-- The generated JS includes code from the [MoonBit core library](https://github.com/moonbitlang/core). The extension ZIP preserves the core license and notice taken from the compiler installation. Its `sources/` directory contains the corresponding Motion Delta sources and build script. Use `python sources/tools/build.py --core-only` in the extracted ZIP to recreate `sources/addon/delta.mjs`.
-- [Blender](https://www.blender.org/) and [Node.js](https://nodejs.org/) are external dependencies. Their executables are not bundled.
+The adapter, runner, MoonBit library, synthetic rig, documentation and figures are distributed under [GPL-3.0-or-later](../LICENSE). No client files or third-party animation clips were used in the example. AI tools assisted in development.
+
+The generated JS contains code from [MoonBit core](https://github.com/moonbitlang/core). The extension ZIP includes the core license and notice from the toolchain. Run `python sources/tools/build.py --core-only` inside an extracted extension to recreate `sources/addon/delta.mjs`. The checker compares it to the bundled module. [Blender](https://www.blender.org/) and [Node.js](https://nodejs.org/) are external dependencies. The [Blender 5.2.3 checksum list](https://download.blender.org/release/Blender5.2/blender-5.2.3.sha256) is the source of the Linux archive hash used in CI.

@@ -1,26 +1,26 @@
 # Motion Delta · 改前改后
 
-Compare the evaluated world positions of selected pose bone heads and tails on the same armature. The panel is in Simplified Chinese. Tested on Windows with Blender 5.2.3 and Node.js 24 on PATH. Quit and restart Blender if you have just installed Node.
+[English walkthrough](https://github.com/dreamideal07design/blender-motion-delta) · [中文操作](https://github.com/dreamideal07design/blender-motion-delta/blob/main/docs/zh.md)
 
-1. Save a separate copy of the file. In Pose Mode select 1–32 bones. Press N in the 3D Viewport and choose 动作检查 → 改前改后 · 测量.
-2. Choose 记下原动作 (Record) before editing. Keep the same scene, view layer, rig, bone names, frame rate and scene range.
-3. Edit, then choose 对比当前动作 (Compare). Optionally set a timeline preview range and choose 仅对比预览段 to check only that part.
-4. Read the first frame’s mean displacement and both peaks in Blender units (BU). 回看该帧 jumps to a reported peak. Compare again after edits. 清除临时记录 forgets the baseline.
+Use Blender 5.2 with Node.js 24 on PATH. The bundled MoonBit analysis runs locally. It needs no npm packages. Restart Blender after installing Node.
 
-The first peak includes world motion. The second subtracts one constant translation, estimated by averaging all endpoint displacements at the start of the comparison interval. Look at both if the first pose changed. A large value can be intentional.
+1. Save a copy. Select 1–32 bones in Pose Mode. Press N in the 3D Viewport, then choose **Motion Delta → Record baseline**.
+2. Edit the motion on the same rig. Click **Compare motion**, or set a timeline preview range and click **Compare preview**.
+3. Inspect the world and aligned peaks. Each interval button jumps to its largest displacement. **Inspect** switches between all bones and one bone without resampling.
+4. In **Alignment & filters**, set a tolerance in Blender units, minimum duration, reference frame and shift method. Compare again after changing settings or editing the animation.
+5. Verify the shift. The default is the mean displacement on the first scanned frame. If only a few endpoints changed there, try the median per axis. You can also use a trusted head or tail, or an explicitly intended XYZ translation.
 
-Only integer frames are sampled. A maximum of 3,001 frames and 50,000 bone-frames applies to recording. Pure twist, interpolation between frames and skin deformation can be missed. Sampling steps the scene through frames and can run frame-change handlers. Test on a copy. Only one baseline is held in memory. Opening another file clears it. Clearing a record cannot undo edits.
-
-A local Node process runs the bundled MoonBit build for comparison. It receives numeric samples via standard input. There is no upload or telemetry. No npm install is required.
+One recording stays in memory until cleared or the file is reloaded. It cannot restore edits. Keep the scene, frame range, layer, FPS and bone names unchanged. Maximum 3,001 frames and 50,000 bone-frames. Only integer-frame endpoint displacement is measured. Axial twist, subframe changes and deformation can be missed. Sampling can run frame-change handlers.
 
 ## 中文速查
 
-先另存副本，在姿态模式选中骨骼。3D 视图按 N 打开「动作检查」。修改前点「记下原动作」，修改后点「对比当前动作」。时间线上设置预览范围后可只对比那一段。每次编辑后请重新测量。
+需要 Blender 5.2 和本机 PATH 可用的 Node.js 24。先另存副本。姿态模式选择骨骼，三维视口按 N，打开 **Motion Delta**，顶部可切换语言。
 
-先看首帧平均位移的方向和大小，再看两项最大变化。第二项从每一帧扣去相同的位移量，取本次比较首帧各端点位移的平均值。若首帧姿态也变了，请同时看世界坐标读数。最大变化只提供复查位置，是否合理由你决定。
+- 编辑前点 **记下原动作**，编辑后点 **对比当前动作**。可单独对比时间线预览段。
+- “查看”可切换全部骨骼和单根骨骼。区间按钮会跳到该段偏移最大的一帧。
+- 在“对齐和筛选”里选平移基准、容差和最少连续帧数。默认扣除扫描首帧的平均位移。若参考帧也有局部改动，可用各轴中位数、指定骨骼头尾或已知平移。修改动作或参数后请重测。
+- 插件只记录整数帧上的端点位置，无法恢复动画。清除记录或重新打开文件后需重新记录。只将数值和设置交给本机进程计算。
 
-采样会切换帧，建议先用副本。只记录整数帧骨骼头尾，绕轴扭转、帧间变化和蒙皮变形可能看不到。仅存一份临时记录，打开其他文件后失效，不能用来恢复动画。需要本机 PATH 中可用的 Node.js。扩展不上传数据。
+## License and sources
 
-## License
-
-GPL-3.0-or-later. See LICENSE.txt in the installation ZIP and LICENSE in the repository. The ZIP includes MoonBit source in sources/ and upstream notices in licenses/. From the extracted ZIP directory, run python sources/tools/build.py --core-only with the MoonBit toolchain on PATH. Compare sources/addon/delta.mjs to the bundled delta.mjs.
+GPL-3.0-or-later. See `LICENSE.txt` in the ZIP. Corresponding MoonBit sources and upstream notices are in `sources/` and `licenses/`. From the extracted ZIP run `python sources/tools/build.py --core-only` with the pinned MoonBit toolchain to rebuild `sources/addon/delta.mjs`. Compare that file to the bundled `delta.mjs`.
