@@ -3,7 +3,7 @@
 ///|
 /// Largest Euclidean displacement and its zero-based frame and point indices.
 /// Exact ties keep the first occurrence in frame-major order.
-#derive(Eq)
+#derive(Eq, ToJson)
 pub struct Peak {
   value : Double
   frame : Int32
@@ -13,7 +13,7 @@ pub struct Peak {
 ///|
 /// `world` uses the original coordinates. `adjusted` removes the same
 /// `shift` on every frame. By default this is the XYZ mean at frame zero.
-#derive(Eq)
+#derive(Eq, ToJson)
 pub struct Comparison {
   world : Peak
   adjusted : Peak

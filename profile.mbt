@@ -4,7 +4,7 @@
 /// Reduction over the points at one frame, or the frames of one point.
 /// RMS is the root mean square of the 3D lengths, in the original units.
 /// Peak indices always address the original buffers.
-#derive(Eq)
+#derive(Eq, ToJson)
 pub struct Statistics {
   world : Peak
   adjusted : Peak

@@ -1,6 +1,10 @@
 // Generated file, DON'T EDIT IT
 package "dreamideal07design/motion_delta"
 
+import {
+  "moonbitlang/core/json",
+}
+
 // Values
 pub fn analyze(FixedArray[Double], FixedArray[Double], Int32) -> Comparison?
 
@@ -20,7 +24,7 @@ pub(all) enum Alignment {
   Translation(Double, Double, Double)
 }
 
-#derive(Eq)
+#derive(Eq, @json.ToJson)
 pub struct Comparison {
   world : Peak
   adjusted : Peak
@@ -33,7 +37,7 @@ pub(all) enum FilterError {
   InvalidMinimumFrames
 }
 
-#derive(Eq)
+#derive(Eq, @json.ToJson)
 pub struct Interval {
   first : Int32
   last : Int32
@@ -52,7 +56,7 @@ pub(all) enum MotionError {
   InvalidDistance(frame~ : Int32, point~ : Int32)
 }
 
-#derive(Eq)
+#derive(Eq, @json.ToJson)
 pub struct Peak {
   value : Double
   frame : Int32
@@ -72,7 +76,7 @@ pub(all) enum Space {
   Adjusted
 }
 
-#derive(Eq)
+#derive(Eq, @json.ToJson)
 pub struct Statistics {
   world : Peak
   adjusted : Peak

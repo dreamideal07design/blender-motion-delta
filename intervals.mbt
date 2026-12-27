@@ -11,7 +11,7 @@ pub(all) enum Space {
 ///|
 /// A maximal consecutive run in which at least one point exceeds the tolerance
 /// on every frame. The leading point can change within a run. Inclusive indices.
-#derive(Eq)
+#derive(Eq, ToJson)
 pub struct Interval {
   first : Int32
   last : Int32

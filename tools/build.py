@@ -28,6 +28,8 @@ SOURCES = (
     "delta_wbtest.mbt",
     "bindings/js/moon.pkg",
     "bindings/js/export.mbt",
+    "bindings/js/review.mbt",
+    "bindings/js/review_test.mbt",
     "tools/build.py",
 )
 RUNTIME = (

@@ -54,3 +54,37 @@ test('known displacement injected at each point and each noninitial frame', () =
     }
   }
 })
+
+test('a second, shorter motion is available without altering the global peak', () => {
+  const request = {
+    a: Array(15).fill(0), points: 1,
+    b: [5,0,0, 2,0,0, 4,0,0, 5,0,0, 3,0,0],
+    review: { tolerance: 0.125 },
+  }
+  const result = run(JSON.stringify(request))
+  assert.equal(result.status, 0, result.stderr)
+  const { summary, frames, points, intervals } = JSON.parse(result.stdout)
+  assert.deepEqual(summary.shift, [5,0,0])
+  assert.equal(summary.adjusted.frame, 1)
+  assert.deepEqual(frames.map(f => f.adjusted.value), [0,3,1,0,2])
+  assert.deepEqual(points[0].world, summary.world)
+  assert.deepEqual(intervals.map(r => [r.first,r.last,r.peak.frame]), [[1,2,1],[4,4,4]])
+  request.review.min_frames = 2
+  const longer = JSON.parse(run(JSON.stringify(request)).stdout)
+  assert.deepEqual(longer.intervals, intervals.slice(0,1))
+  assert.deepEqual(longer.summary, summary)
+})
+
+test('invalid review options cannot fall back to the legacy reply or leak input', () => {
+  for (const review of [
+    null, {}, {tolerance:-1}, {tolerance:0, point:1}, {tolerance:0, frame:2},
+    {tolerance:0, min_frames:1.5}, {tolerance:0, space:'private-name'},
+    {tolerance:0, translation:[1,2,3], frame:0}, {tolerance:0, private:1},
+  ]) {
+    const result = run(JSON.stringify({ a:[0,0,0], b:[123456,2,3], points:1, review }))
+    assert.equal(result.status, 1)
+    assert.equal(result.stdout, '')
+    assert.doesNotMatch(result.stderr, /123456|private|\.mjs/)
+  }
+  assert.doesNotMatch(run('{"private-name":').stderr, /private-name/)
+})
