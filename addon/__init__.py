@@ -72,6 +72,7 @@ class MD_Settings(bpy.types.PropertyGroup):
     space: EnumProperty(items=lambda self, ctx: ui(*SPACES), default=0, options=TEMP)
     tolerance: FloatProperty(min=0, default=0.001, precision=6, step=0.1, options=TEMP)
     duration: IntProperty(min=1, max=3001, default=1, options=TEMP)
+    double_scan: BoolProperty(default=False, options=TEMP)
     focus: EnumProperty(items=focus_items, default=0, options=TEMP, update=reset_page)
     page: IntProperty(min=0, options=TEMP)
 
@@ -269,6 +270,7 @@ class MD_OT_record(bpy.types.Operator):
 def same_scan(context, result):
     return (
         result["layers"] == layer_state(context)
+        and result["double_scan"] == context.window_manager.motion_delta.double_scan
         and result["span"] == span(context, result["preview"])
         and result["options"] == options(context, result["span"])
     )
@@ -301,18 +303,25 @@ class MD_OT_compare(bpy.types.Operator):
             require_node()
             lo, hi = span(context, self.preview)
             scan = dict(span=(lo, hi), preview=self.preview,
+                        double_scan=context.window_manager.motion_delta.double_scan,
                         options=options(context, (lo, hi)), layers=layer_state(context))
             names = cache["names"]
-            data = sample(context, names, (lo, hi))
-            guard(context)
-            if not same_scan(context, scan):
-                raise ValueError(ui("Settings changed during sampling", "采样期间设置有变化"))
-            validate_samples(data, names, lo)
+
+            def capture():
+                data = sample(context, names, (lo, hi))
+                guard(context)
+                if not same_scan(context, scan):
+                    raise ValueError(ui("Settings changed during sampling", "采样期间设置有变化"))
+                validate_samples(data, names, lo)
+                return data
+
+            data = capture()
+            again = capture() if scan["double_scan"] else None
             width = 6 * len(names)
             start = (lo - cache["start"]) * width
             original = cache["values"][start : start + (hi - lo + 1) * width]
             validate_samples(original, names, lo)
-            scan.update(measure(original, data, names, lo, scan["options"]))
+            scan.update(measure(original, data, names, lo, scan["options"], repeat=again))
             context.window_manager.motion_delta.page = 0
             cache["result"] = scan
             return {"FINISHED"}
@@ -361,7 +370,7 @@ class MD_OT_page(bpy.types.Operator):
 
 class MD_OT_frame(bpy.types.Operator):
     bl_idname = "motion_delta.frame"
-    bl_label = "Jump to Peak"
+    bl_label = "Jump to Review Frame"
     frame: IntProperty(options=TEMP)
 
     def execute(self, context):
@@ -374,8 +383,12 @@ class MD_OT_frame(bpy.types.Operator):
             stats = scope.get("stats", scope)
             peaks = [stats["world"], stats["adjusted"]]
             peaks.extend(run["peak"] for run in scope["intervals"])
-            if not any(p["frame"] == self.frame and can_jump(result, p) for p in peaks):
-                raise ValueError(ui("Choose a peak in the current review", "只能回看当前结果的峰值帧"))
+            check = scope["repeat"]
+            if check:
+                peaks.append(check["spread"])
+            valid = any(p["frame"] == self.frame and can_jump(result, p) for p in peaks)
+            if not valid and not (check and self.frame == check["first_mismatch"]):
+                raise ValueError(ui("Choose a frame from this review", "请选择当前结果中的回看帧"))
             busy = True
             context.scene.frame_set(self.frame)
             return {"FINISHED"}
@@ -410,6 +423,35 @@ def draw_setup(layout, prefs):
     box.prop(prefs, "space", text=ui("Filter", "筛选依据"))
     box.prop(prefs, "tolerance", text=ui("Tolerance (BU)", "容差 (BU)"))
     box.prop(prefs, "duration", text=ui("Min frames", "最少连续帧数"))
+    box.prop(prefs, "double_scan", text=ui("Repeat current scan", "复测当前动作"))
+    if prefs.double_scan:
+        box.label(text=ui("Two passes · one baseline", "当前动作采两遍 · 共用原记录"))
+
+
+def draw_replay(layout, prefs, check):
+    """Show raw variation separately from the filtered decision."""
+    box = layout.box()
+    peak = check["spread"]
+    first, second = check["first_only"], check["second_only"]
+    frame = check["first_mismatch"]
+    box.label(text=ui("Repeat · raw difference", "两遍复测 · 原始差值"))
+    if peak["value"] > 0:
+        box.label(text=endpoint(peak))
+        box.operator("motion_delta.frame", icon="PLAY",
+                     text=f"{peak['value']:.6g} BU  →  {peak['frame']}").frame = peak["frame"]
+    else:
+        box.label(text=ui("Identical samples", "两遍采样一致"))
+    if frame is not None:
+        box.label(text=ui(f"Only 1st: {first} · only 2nd: {second}",
+                          f"仅首遍 {first} 帧 · 仅复测 {second} 帧"))
+        box.operator("motion_delta.frame", icon="PLAY",
+                     text=ui(f"First disagreement: {frame}",
+                             f"首次判断不同 · 第 {frame} 帧")).frame = frame
+    else:
+        box.label(text=ui("Same filtered frames", "筛选出的帧一致"))
+    if frame is not None or peak["value"] > prefs.tolerance:
+        box.label(text=ui("Check rig and tolerance", "请核对骨架求值和容差"), icon="INFO")
+    box.label(text=ui("Results below use pass 1", "下方保留首遍结果"))
 
 
 def draw_runs(layout, prefs, scope):
@@ -457,6 +499,8 @@ def draw_result(layout, context, prefs):
     else:
         layout.label(text=ui("Known shift applied", "已扣除指定平移"))
     layout.prop(prefs, "focus", text=ui("Inspect", "查看"))
+    if scope["repeat"]:
+        draw_replay(layout, prefs, scope["repeat"])
     draw_runs(layout, prefs, scope)
     stats = scope.get("stats", scope)
     box = layout.box()

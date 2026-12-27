@@ -42,11 +42,28 @@ class TransportTests(unittest.TestCase):
                          dict(frame=2, bone=names[1], tip=True, value=3))
         self.assertEqual(result["points"][0]["world"]["frame"], 0)
 
+    def test_two_captures_share_the_scene_frame_offset(self):
+        before = [0] * 36
+        edit, again = before.copy(), before.copy()
+        edit[9] = 0.125
+        again[12 + 3] = 0.25
+        opts = dict(OPTIONS, translation=[0,0,0])
+        result = bridge.measure(before, edit, ["A", "B"], -2, opts, repeat=again)
+        a, b = result["groups"]
+        self.assertEqual(result["second_shift"], [0,0,0])
+        self.assertEqual(result["repeat"]["first_mismatch"], -2)
+        self.assertEqual(result["repeat"]["spread"], dict(frame=-1, bone="A", tip=True, value=0.25))
+        self.assertEqual(a["repeat"]["first_mismatch"], -1)
+        self.assertEqual(a["repeat"]["second_only"], 1)
+        self.assertEqual(a["intervals"], [])
+        self.assertEqual(b["repeat"]["first_only"], 1)
+        self.assertEqual(b["intervals"][0]["first"], -2)
+
     def test_bad_report_cannot_point_to_another_bone_or_frame(self):
         before = [0] * 12
         after = [1] + [0] * 11
         opts = dict(OPTIONS, translation=[0,0,0])
-        request = dict(a=before, b=after, points=4, review=opts)
+        request = dict(a=before, b=after, points=4, review=opts, repeat=before)
         raw = subprocess.check_output(
             [bridge.engine(), str(ROOT / "addon/runner.mjs")],
             input=json.dumps(request), text=True,
@@ -60,6 +77,14 @@ class TransportTests(unittest.TestCase):
             (("groups", 0, "intervals", 0, "last"), 1),
             (("frames", 0, "world_rms"), -1),
             (("frames",), []),
+            (("second_shift",), None),
+            (("second_shift", 1), True),
+            (("groups", 1, "repeat"), None),
+            (("groups", 0, "repeat", "spread", "point"), 2),
+            (("repeat", "spread", "frame"), 1),
+            (("repeat", "first_mismatch"), None),
+            (("repeat", "second_only"), 1),
+            (("repeat", "first_only"), True),
         ]:
             report = json.loads(raw)
             node = report
@@ -78,7 +103,9 @@ class TransportTests(unittest.TestCase):
         b = a.copy()
         for f in range(0, n, 2):
             b[f * stride + stride - 1] = 3.0
-        result = bridge.measure(a, b, names, 145, dict(OPTIONS, point=0))
+        result = bridge.measure(a, b, names, 145, dict(OPTIONS, point=0), repeat=b)
+        self.assertIsNone(result["repeat"]["first_mismatch"])
+        self.assertEqual(result["repeat"]["spread"]["value"], 0)
         self.assertEqual(len(result["frames"]), n)
         self.assertEqual(len(result["intervals"]), 1501)
         self.assertEqual(result["groups"][-1]["intervals"], result["intervals"])

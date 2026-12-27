@@ -179,7 +179,11 @@ assert addon.cache["names"] == ["Amber", "Cyan"]
 assert prefs.focus == "ALL" and prefs.anchor == "0"
 assert prefs.mode == "MEAN" and prefs.space == "adjusted" and prefs.duration == 1
 assert (scene.frame_current, scene.frame_subframe) == (14, 0.375)
-assert compare("Unedited")["world"]["value"] == 0
+assert not prefs.double_scan
+with patch.object(addon, "sample", wraps=addon.sample) as read_once:
+    unchanged = compare("Unedited")
+    assert read_once.call_count == 1
+assert unchanged["world"]["value"] == 0 and unchanged["repeat"] is None
 assert not any("回看第" in text for text in labels())
 reject_jump(1)  # Both peaks are zero.
 baseline = addon.cache["values"].copy()
@@ -207,6 +211,62 @@ assert any("62–72" in row for row in labels())
 prefs.expanded = True
 prefs.language = "EN"
 assert "Compare motion" in labels() and "Go to frame 67" in labels()
+assert "Repeat current scan" in labels()
+prefs.double_scan = True
+reject_jump(67)
+with patch.object(addon, "sample", wraps=addon.sample) as read_twice:
+    confirmed = compare("Repeated A")
+    assert read_twice.call_count == 2
+assert confirmed["repeat"]["spread"]["value"] == 0
+assert confirmed["repeat"]["first_mismatch"] is None
+assert confirmed["second_shift"] == result["shift"]
+assert confirmed["intervals"] == result["intervals"]
+assert "Same filtered frames" in labels()
+
+
+def replay_change(value):
+    # Change only the second reading. The scene itself is left untouched.
+    original_sample = addon.sample
+    first = True
+
+    def modified(*args):
+        nonlocal first
+        positions = original_sample(*args)
+        if not first:
+            positions[15*12 + 9] += value  # Cyan tail, F16
+            positions[17*12 + 9] += 0.5  # peak at F18, distinct from first disagreement
+        first = False
+        return positions
+
+    return patch.object(addon, "sample", modified)
+
+
+prefs.language = "ZH"
+with replay_change(math.nan):
+    reject_compare("第 16 帧骨骼 Cyan 的坐标无效")
+assert baseline == addon.cache["values"]
+with replay_change(0.25):
+    changed = compare("Replay differs")
+assert changed["intervals"] == result["intervals"]
+assert changed["repeat"]["first_mismatch"] == 16
+assert changed["repeat"]["second_only"] == 2
+assert changed["repeat"]["spread"]["frame"] == 18
+assert changed["groups"][0]["repeat"]["first_mismatch"] is None
+assert changed["groups"][1]["repeat"] == changed["repeat"]
+assert not changed["groups"][1]["intervals"]
+assert "首次判断不同 · 第 16 帧" in labels()
+assert "请核对骨架求值和容差" in labels()
+prefs.focus = "0"
+reject_jump(16)
+prefs.focus = "1"
+assert ops.frame(frame=16) == {"FINISHED"} and scene.frame_current == 16
+assert ops.frame(frame=18) == {"FINISHED"} and scene.frame_current == 18
+prefs.double_scan = False
+reject_jump(16)
+prefs.language = "EN"
+prefs.focus = "ALL"
+assert compare("Back to one pass")["repeat"] is None
+reject_jump(16)
 prefs.focus = "1"
 assert "No intervals match the filter" in labels()
 assert "Endpoint peaks" in labels()

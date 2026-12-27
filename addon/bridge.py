@@ -19,17 +19,17 @@ def engine():
     raise FileNotFoundError("Node.js is missing from PATH")
 
 
-def measure(a, b, names, start, options):
+def measure(a, b, names, start, options, repeat=None):
     """Names stay in this process. The core gets two points per recorded bone."""
     runner = Path(__file__).resolve().with_name("runner.mjs")
     env = {
         k: v for k, v in os.environ.items()
         if k.upper() not in ("NODE_PATH", "NODE_OPTIONS")
     }
-    req = json.dumps(
-        {"a": a, "b": b, "points": len(names) * 2, "review": options},
-        allow_nan=False, separators=(",", ":"),
-    )
+    body = {"a": a, "b": b, "points": len(names) * 2, "review": options}
+    if repeat is not None:
+        body["repeat"] = repeat
+    req = json.dumps(body, allow_nan=False, separators=(",", ":"))
     proc = subprocess.run(
         [engine(), str(runner)], cwd=runner.parent, env=env, input=req,
         encoding="utf-8", errors="replace", capture_output=True, timeout=30,
@@ -38,7 +38,10 @@ def measure(a, b, names, start, options):
     if proc.returncode:
         raise RuntimeError("Motion Delta / Node.js: " + proc.stderr[:130])
     try:
-        return unpack(json.loads(proc.stdout), names, start, len(a) // (6 * len(names)))
+        info = unpack(json.loads(proc.stdout), names, start, len(a) // (6 * len(names)))
+        if (info["repeat"] is None) != (repeat is None):
+            raise ValueError("Unexpected replay status")
+        return info
     except (ValueError, TypeError, KeyError, IndexError, OverflowError) as error:
         raise RuntimeError("Invalid Motion Delta report") from error
 
@@ -51,11 +54,18 @@ def unpack(report, names, start, count):
         if not condition:
             raise ValueError("Invalid Motion Delta report")
 
+    def finite(value):
+        return type(value) in (float, int) and math.isfinite(value)
+
+    def vector(value):
+        require(type(value) is list and len(value) == 3 and all(map(finite, value)))
+        return value
+
     def peak(value, lo=0, hi=count - 1, first=0, last=size - 1):
         frame, point, amount = value["frame"], value["point"], value["value"]
         require(type(frame) is int and lo <= frame <= hi)
         require(type(point) is int and first <= point <= last)
-        require(math.isfinite(amount) and amount >= 0)
+        require(finite(amount) and amount >= 0)
         return dict(frame=start + frame, bone=names[point // 2], tip=bool(point % 2),
                     value=amount)
 
@@ -64,7 +74,7 @@ def unpack(report, names, start, count):
         for space in ("world", "adjusted"):
             result[space] = peak(row[space], **limits)
             key = space + "_rms"
-            require(math.isfinite(row[key]) and row[key] >= 0)
+            require(finite(row[key]) and row[key] >= 0)
             result[key] = row[key]
         return result
 
@@ -80,10 +90,26 @@ def unpack(report, names, start, count):
             previous = hi
         return result
 
+    def replay(row, **limits):
+        if row is None:
+            require(report["repeat"] is None)
+            return None
+        require(report["repeat"] is not None)
+        a, b, f = row["first_only"], row["second_only"], row["first_mismatch"]
+        require(type(a) is type(b) is int and a >= 0 and b >= 0 and a + b <= count)
+        if a + b:
+            require(type(f) is int and 0 <= f <= count - a - b)
+            f += start
+        else:
+            require(f is None)
+        return dict(spread=peak(row["spread"], **limits), first_only=a,
+                    second_only=b, first_mismatch=f)
+
     require(len(report["frames"]) == count and len(report["points"]) == size)
     require(len(report["groups"]) == len(names))
     summary = report["summary"]
-    require(len(summary["shift"]) == 3 and all(map(math.isfinite, summary["shift"])))
+    second = report["second_shift"]
+    require((second is None) == (report["repeat"] is None))
     fit = report["reference"]
     if fit is not None:
         require(type(fit["frame"]) is int and 0 <= fit["frame"] < count)
@@ -98,9 +124,12 @@ def unpack(report, names, start, count):
             "bone": names[i],
             "stats": stats(group["stats"], **limits),
             "intervals": runs(group["intervals"], **limits),
+            "repeat": replay(group["repeat"], **limits),
         })
     return {
-        "shift": summary["shift"],
+        "shift": vector(summary["shift"]),
+        "second_shift": None if second is None else vector(second),
+        "repeat": replay(report["repeat"]),
         "reference": fit,
         "world": peak(summary["world"]),
         "adjusted": peak(summary["adjusted"]),
