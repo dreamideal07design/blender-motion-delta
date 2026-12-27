@@ -21,3 +21,8 @@
 !/bindings/js/moon.pkg
 !/bindings/js/export.mbt
 !/bindings/js/pkg.generated.mbti
+!/examples/
+!/examples/review/
+!/examples/review/moon.pkg
+!/examples/review/main.mbt
+!/examples/review/pkg.generated.mbti

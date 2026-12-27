@@ -4,6 +4,23 @@ Find the largest change between two sampled 3D motions, in world coordinates and
 
 Looking for the Blender extension? In the full source tree, start with `.github/README.md` for the illustrated walkthrough or `docs/zh.md` for Chinese. The MoonBit package contains just the comparison library and JS binding.
 
+## Run a comparison
+
+From the repository root, run `moon run examples/review --frozen` with MoonBit.
+No Blender or Node.js install is needed for this example. The two edits
+have the same largest world displacement. Only A has extra motion after
+removing the common translation.
+
+```console
+A  world=0.625  adjusted=0.125  runs=2
+   frames 2..2  peak=0.125 at frame 2, point 1
+   frames 5..6  peak=0.0625 at frame 5, point 1
+B  world=0.625  adjusted=0  runs=0
+```
+
+These are zero-based indices into an eight-frame example. The longer
+Blender walkthrough uses scene frame numbers and a different input.
+
 ## Try two frames
 
 In a consumer module with `dreamideal07design/motion_delta` available as a dependency, import the package in `moon.pkg`.

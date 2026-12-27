@@ -21,7 +21,8 @@ def run(*args, **kwargs):
 def check_api():
     paths = [
         build.ROOT / name
-        for name in ("pkg.generated.mbti", "bindings/js/pkg.generated.mbti")
+        for name in ("pkg.generated.mbti", "bindings/js/pkg.generated.mbti",
+                     "examples/review/pkg.generated.mbti")
     ]
     saved = [path.read_bytes() for path in paths]
     run("moon", "info", "--frozen")
@@ -29,6 +30,21 @@ def check_api():
         raise RuntimeError(
             "Public interfaces changed. Review and commit the updated .mbti files."
         )
+
+
+def check_example(library):
+    expected = [
+        "A  world=0.625  adjusted=0.125  runs=2",
+        "   frames 2..2  peak=0.125 at frame 2, point 1",
+        "   frames 5..6  peak=0.0625 at frame 5, point 1",
+        "B  world=0.625  adjusted=0  runs=0",
+    ]
+    result = run(
+        "moon", "-C", library, "run", "examples/review", "--frozen", "--deny-warn",
+        stdout=subprocess.PIPE, encoding="utf-8",
+    )
+    if result.stdout.splitlines() != expected:
+        raise RuntimeError("Unexpected quickstart output: " + result.stdout)
 
 
 def check_consumer():
@@ -46,6 +62,9 @@ def check_consumer():
                 "README.md",
                 "pkg.generated.mbti",
                 "bindings/js/pkg.generated.mbti",
+                "examples/review/moon.pkg",
+                "examples/review/main.mbt",
+                "examples/review/pkg.generated.mbti",
             }
         )
         with zipfile.ZipFile(archive) as package:
@@ -58,6 +77,7 @@ def check_consumer():
                 )
             package.extractall(root / "library")
 
+        check_example(root / "library")
         (root / "moon.work").write_text(
             'members = ["./library", "./client"]\n', encoding="utf-8"
         )
