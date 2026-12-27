@@ -61,7 +61,8 @@ test "the report fails closed on malformed configuration" {
       "{\"tolerance\":0,\"min_frame\":1}", "{\"tolerance\":0,\"point\":0.5}", "{\"tolerance\":0,\"frame\":4294967296}",
       "{\"tolerance\":0,\"frame\":0,\"translation\":[0,0,0]}", "{\"tolerance\":0,\"translation\":[1,0]}",
       "{\"tolerance\":0,\"translation\":[1,0,0,0]}", "{\"tolerance\":0,\"group_size\":2}",
-      "{\"tolerance\":-1,\"group_size\":1}",
+      "{\"tolerance\":-1,\"group_size\":1}", "{\"tolerance\":0,\"estimator\":\"other\"}",
+      "{\"tolerance\":0,\"group_size\":1,\"min_frames\":0}", "{\"tolerance\":0,\"estimator\":\"mean\",\"point\":0}",
     ] {
     let r = @js.review(a, a, 1, text)
     assert_true(@json.parse(r) is { "error": _, .. }, msg=text)
@@ -109,4 +110,23 @@ test "group results cross the bridge without shipping another copy of every fram
       ..
     },
   )
+}
+
+///|
+test "the bridge reports reference agreement instead of fitting a silent fallback" {
+  let a = FixedArray::make(9, 0.0)
+  let b : FixedArray[Double] = [-2, 0, 0, 5, 0, 0, 5, 0, 0]
+  let median = @js.review(a, b, 3, "{\"tolerance\":0,\"estimator\":\"median\"}")
+  assert_true(
+    @json.parse(median)
+    is {
+      "reference": { "frame": 0, "within": 2, "total": 3, .. },
+      "summary": { "shift": [5, 0, 0], .. },
+      ..
+    },
+  )
+  let mean = @js.review(a, b, 3, "{\"tolerance\":0,\"estimator\":\"mean\"}")
+  assert_true(@json.parse(mean) is { "reference": { "within": 0, .. }, .. })
+  let fixed = @js.review(a, b, 3, "{\"tolerance\":0,\"translation\":[5,0,0]}")
+  assert_true(@json.parse(fixed) is { "reference": Null, .. })
 }

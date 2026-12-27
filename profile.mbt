@@ -16,6 +16,8 @@ pub struct Statistics {
 /// Read-only reductions of the same samples. Neither input array is retained.
 pub struct Profile {
   summary : Comparison
+  /// Residuals at the calibration frame, absent for a known translation.
+  reference : Reference?
   frames : ReadOnlyArray[Statistics]
   points : ReadOnlyArray[Statistics]
 }
@@ -105,7 +107,8 @@ fn finish(
 
 ///|
 /// Compute both sets of statistics in one scan, taking O(frames + points)
-/// extra space. Use analyze_with if you only need the two global peaks.
+/// extra space. Median alignment also sorts one frame. Use analyze_with
+/// if you only need the two global peaks.
 /// Alignment is a single constant for the entire scan, including the RMS.
 pub fn profile(
   a : FixedArray[Double],
@@ -127,7 +130,12 @@ fn Pair::reduce(
 ) -> Result[Profile, MotionError] {
   let rows = reductions(pair.frames)
   let columns = reductions(pair.points)
+  let samples : Array[Double] = []
+  let reference_frame = pair.reference.unwrap_or(-1)
   let result = pair.scan(fn(f, p, w, r) {
+    if f == reference_frame {
+      samples.push(r)
+    }
     rows[f].add(f, p, w, r)
     columns[p].add(f, p, w, r)
     observe(f, p, w, r)
@@ -137,6 +145,9 @@ fn Pair::reduce(
     Ok(summary) =>
       Ok({
         summary,
+        reference: pair.reference.map(fn(frame) {
+          { frame, residuals: ReadOnlyArray::from_array(samples), }
+        }),
         frames: finish(rows, pair.points),
         points: finish(columns, pair.frames),
       })

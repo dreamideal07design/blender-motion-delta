@@ -40,9 +40,11 @@ SPACES = (
     (("adjusted", "对齐后", "", 0), ("world", "世界坐标", "", 1)),
 )
 MODES = (
-    (("MEAN", "Average all points", "", 0), ("HEAD", "Bone head", "", 1),
+    (("MEAN", "Average all points", "", 0), ("MEDIAN", "Median per axis", "", 4),
+     ("HEAD", "Bone head", "", 1),
      ("TAIL", "Bone tail", "", 2), ("FIXED", "Known translation", "", 3)),
-    (("MEAN", "全部测点均值", "", 0), ("HEAD", "指定骨骼头端", "", 1),
+    (("MEAN", "全部测点均值", "", 0), ("MEDIAN", "各轴中位数", "", 4),
+     ("HEAD", "指定骨骼头端", "", 1),
      ("TAIL", "指定骨骼尾端", "", 2), ("FIXED", "已知平移", "", 3)),
 )
 ALL = (("ALL", "All bones", "", 0), ("ALL", "全部骨骼", "", 0))
@@ -106,7 +108,9 @@ def options(context, bounds):
         if not lo <= frame <= hi:
             raise ValueError(ui(f"Reference must be in {lo}–{hi}", f"参考帧必须在 {lo}–{hi} 内"))
         config["frame"] = frame - lo
-        if prefs.mode != "MEAN":
+        if prefs.mode == "MEDIAN":
+            config["estimator"] = "median"
+        elif prefs.mode in ("HEAD", "TAIL"):
             if not prefs.anchor:
                 raise ValueError(ui("Choose a recorded bone", "请选择已记录的骨骼"))
             config["point"] = int(prefs.anchor) * 2 + int(prefs.mode == "TAIL")
@@ -396,7 +400,7 @@ def draw_setup(layout, prefs):
     if prefs.mode == "FIXED":
         box.prop(prefs, "shift", text="BU")
     else:
-        if prefs.mode != "MEAN":
+        if prefs.mode in ("HEAD", "TAIL"):
             box.prop(prefs, "anchor", text=ui("Bone", "骨骼"))
         box.prop(prefs, "custom", text=ui("Set reference frame", "指定参考帧"))
         if prefs.custom:
@@ -442,6 +446,16 @@ def draw_result(layout, context, prefs):
     start, end = result["span"]
     layout.label(text=ui(f"Last scan {start}–{end} · rescan edits",
                          f"上次对比 {start}–{end} · 编辑后请重测"), icon="INFO")
+    fit = result["reference"]
+    if fit is not None:
+        f, n, total = fit["frame"], fit["within"], fit["total"]
+        layout.label(text=ui(f"Frame {f} · {n}/{total} fit shift",
+                             f"参考帧 {f} · {n}/{total} 端点符合平移"))
+        if 2 * n <= total:
+            layout.label(text=ui("Check the reference or shift", "建议核对参考帧或平移量"),
+                         icon="INFO")
+    else:
+        layout.label(text=ui("Known shift applied", "已扣除指定平移"))
     layout.prop(prefs, "focus", text=ui("Inspect", "查看"))
     draw_runs(layout, prefs, scope)
     stats = scope.get("stats", scope)

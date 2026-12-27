@@ -196,6 +196,13 @@ prefs.custom = True
 prefs.frame = 67
 contaminated = compare("Edited reference")
 assert abs(contaminated["shift"][0] - 0.625) > 0.01
+assert contaminated["reference"] == dict(frame=67, within=0, total=4)
+assert any("建议核对" in text for text in labels())
+prefs.mode = "MEDIAN"
+robust = compare("Median on edited frame")
+assert bounds(robust) == [(62, 72, 67)]
+assert robust["reference"] == dict(frame=67, within=3, total=4)
+assert not any("建议核对" in text for text in labels())
 prefs.mode = "TAIL"
 prefs.anchor = "1"
 assert "骨骼" in labels()
@@ -209,6 +216,7 @@ prefs.mode = "FIXED"
 prefs.shift = (0.625, 0, 0)
 assert "BU" in labels()
 fixed = compare("Known shift")
+assert fixed["reference"] is None and "已扣除指定平移" in labels()
 assert fixed["shift"] == [0.625, 0, 0] and bounds(fixed) == [(62, 72, 67)]
 prefs.shift = (-0.625, 0, 0)
 reject_jump(67)
@@ -260,7 +268,9 @@ prefs.custom = True
 prefs.frame = 39
 reject_compare("参考帧", preview=True)
 prefs.frame = 40
-assert bounds(compare("Offset and reference", True)) == [(62, 72, 67)]
+offset = compare("Offset and reference", True)
+assert bounds(offset) == [(62, 72, 67)]
+assert offset["reference"] == dict(frame=40, within=4, total=4)
 prefs.custom = False
 scene.use_preview_range = False
 reject_jump(67)

@@ -22,6 +22,7 @@ pub fn profile(FixedArray[Double], FixedArray[Double], Int32, alignment? : Align
 #derive(Eq)
 pub(all) enum Alignment {
   Mean(frame~ : Int32)
+  Median(frame~ : Int32)
   Anchor(frame~ : Int32, point~ : Int32)
   Translation(Double, Double, Double)
 }
@@ -81,10 +82,17 @@ pub struct Peak {
 
 pub struct Profile {
   summary : Comparison
+  reference : Reference?
   frames : ReadOnlyArray[Statistics]
   points : ReadOnlyArray[Statistics]
 }
 pub fn Profile::intervals(Self, tolerance~ : Double, min_frames? : Int32, space? : Space) -> Result[Array[Interval], FilterError]
+
+pub struct Reference {
+  frame : Int32
+  residuals : ReadOnlyArray[Double]
+}
+pub fn Reference::within(Self, tolerance~ : Double) -> Result[Int32, FilterError]
 
 #derive(Eq)
 pub(all) enum Space {

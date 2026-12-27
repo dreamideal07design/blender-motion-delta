@@ -7,6 +7,8 @@
 pub(all) enum Alignment {
   /// Average all point displacements on one reference frame.
   Mean(frame~ : Int32)
+  /// Coordinate-wise median of displacements on a single frame.
+  Median(frame~ : Int32)
   /// Trust the displacement of a single point on one reference frame.
   Anchor(frame~ : Int32, point~ : Int32)
   /// The intended translation is known. Use (0, 0, 0) for world-space checks.
@@ -37,6 +39,7 @@ priv struct Pair {
   after : FixedArray[Double]
   points : Int32
   frames : Int32
+  reference : Int32?
   shift : (Double, Double, Double)
 }
 
@@ -79,17 +82,23 @@ fn prepare(
     return Err(IncompleteFrames)
   }
   let frames = a.length() / stride
-  let (dx, dy, dz) = match alignment {
-    Mean(frame~) => {
+  let reference = match alignment {
+    Mean(frame~) | Median(frame~) | Anchor(frame~, ..) => {
       if frame < 0 || frame >= frames {
         return Err(InvalidReferenceFrame(frame))
       }
-      reference_mean(a, b, frame * stride, points)
+      Some(frame)
     }
-    Anchor(frame~, point~) => {
-      if frame < 0 || frame >= frames {
-        return Err(InvalidReferenceFrame(frame))
+    Translation(_, _, _) => None
+  }
+  let (dx, dy, dz) = match alignment {
+    Mean(frame~) => reference_mean(a, b, frame * stride, points)
+    Median(frame~) =>
+      match reference_median(a, b, frame * stride, points) {
+        Some(xyz) => xyz
+        None => return Err(InvalidShift)
       }
+    Anchor(frame~, point~) => {
       if point < 0 || point >= points {
         return Err(InvalidReferencePoint(point))
       }
@@ -101,5 +110,5 @@ fn prepare(
   if !dx.is_finite() || !dy.is_finite() || !dz.is_finite() {
     return Err(InvalidShift)
   }
-  Ok({ before: a, after: b, points, frames, shift: (dx, dy, dz), })
+  Ok({ before: a, after: b, points, frames, reference, shift: (dx, dy, dz), })
 }

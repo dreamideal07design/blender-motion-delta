@@ -21,7 +21,7 @@ fn distance(x : Double, y : Double, z : Double) -> Double {
 
 ///|
 // Keep all coordinate arithmetic and tie-breaking in one path. The peak-only
-// API needs constant extra space even on a long clip.
+// scan needs constant extra space even on a long clip.
 fn Pair::scan(
   self : Pair,
   observe : (Int32, Int32, Double, Double) -> Unit,

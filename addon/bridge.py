@@ -84,6 +84,12 @@ def unpack(report, names, start, count):
     require(len(report["groups"]) == len(names))
     summary = report["summary"]
     require(len(summary["shift"]) == 3 and all(map(math.isfinite, summary["shift"])))
+    fit = report["reference"]
+    if fit is not None:
+        require(type(fit["frame"]) is int and 0 <= fit["frame"] < count)
+        require(type(fit["within"]) is int and 0 <= fit["within"] <= size)
+        require(fit["total"] == size)
+        fit = dict(fit, frame=fit["frame"] + start)
     groups = []
     for i, group in enumerate(report["groups"]):
         limits = dict(first=2*i, last=2*i+1)
@@ -95,6 +101,7 @@ def unpack(report, names, start, count):
         })
     return {
         "shift": summary["shift"],
+        "reference": fit,
         "world": peak(summary["world"]),
         "adjusted": peak(summary["adjusted"]),
         "frames": [stats(r, lo=i, hi=i) for i, r in enumerate(report["frames"])],

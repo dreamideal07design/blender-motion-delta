@@ -8,6 +8,7 @@ priv struct Settings {
   group_size : Int32?
   space : String?
   frame : Int32?
+  estimator : String?
   point : Int32?
   translation : (Double, Double, Double)?
 }
@@ -37,6 +38,7 @@ fn options(text : String) -> Settings? {
       | "group_size"
       | "space"
       | "frame"
+      | "estimator"
       | "point"
       | "translation" => ()
       _ => return None
@@ -67,15 +69,19 @@ pub fn review(
   let frame = opts.frame.unwrap_or(0)
   let alignment : @motion_delta.Alignment = match opts.translation {
     Some((x, y, z)) => {
-      if opts.frame is Some(_) || opts.point is Some(_) {
+      if opts.frame is Some(_) ||
+        opts.point is Some(_) ||
+        opts.estimator is Some(_) {
         return error_json("Choose either a reference or a translation")
       }
       Translation(x, y, z)
     }
     None =>
-      match opts.point {
-        None => Mean(frame~)
-        Some(point) => Anchor(frame~, point~)
+      match (opts.point, opts.estimator) {
+        (None, None) | (None, Some("mean")) => Mean(frame~)
+        (None, Some("median")) => Median(frame~)
+        (Some(point), None) => Anchor(frame~, point~)
+        _ => return error_json("Choose a point or a mean/median estimator")
       }
   }
   let measured : Result[
@@ -129,6 +135,20 @@ fn encode(
   min_frames : Int32,
   space : @motion_delta.Space,
 ) -> Result[Json, @motion_delta.FilterError] {
+  let reference : Json = match p.reference {
+    None => Json::null()
+    Some(fit) => {
+      let count = match fit.within(tolerance~) {
+        Ok(n) => n
+        Err(e) => return Err(e)
+      }
+      {
+        "frame": Json(fit.frame),
+        "within": Json(count),
+        "total": Json(fit.residuals.length()),
+      }
+    }
+  }
   let reports : Array[Json] = []
   for group in groups {
     let intervals = match group.intervals(tolerance~, min_frames~, space~) {
@@ -148,6 +168,7 @@ fn encode(
   }
   let result : Json = {
     "summary": Json(p.summary),
+    "reference": reference,
     "frames": Json(p.frames),
     "points": Json(p.points),
     "intervals": Json(runs),

@@ -15,6 +15,8 @@ ADDON = ROOT / "addon"
 SOURCES = (
     "moon.mod",
     "moon.pkg",
+    "reference.mbt",
+    "reference_test.mbt",
     "groups.mbt",
     "groups_test.mbt",
     "properties_test.mbt",
