@@ -87,29 +87,56 @@ def check_consumer():
             package.extractall(root / "library")
 
         check_example(root / "library")
-        (root / "moon.work").write_text(
-            'members = ["./library", "./client"]\n', encoding="utf-8"
-        )
         client = root / "client"
         client.mkdir()
-        (client / "moon.mod").write_text(
-            f'name = "example/client"\nimport {{ "{name}@{version}" }}\n',
-            encoding="utf-8",
+        # Run the actual README instructions. Write only the three known files.
+        readme = (root / "library/README.md").read_text("utf-8")
+        for file in ("moon.mod", "moon.pkg", "main.mbt"):
+            marker = f"**`client/{file}`**"
+            if readme.count(marker) != 1:
+                raise RuntimeError(f"Missing or repeated README example {file}")
+            fence = readme.split(marker)[1].split("```", 2)
+            source = fence[1].split("\n", 1)[1]
+            (client / file).write_text(source, encoding="utf-8")
+        dependency = f'"{name}@{version}"'
+        if dependency not in (client / "moon.mod").read_text("utf-8"):
+            raise RuntimeError("README dependency does not match the package")
+        run("moon", "-C", root, "work", "init", "library", "client")
+        for target in ("wasm-gc", "js", "wasm"):
+            result = run(
+                "moon", "-C", root, "run", "client", "--frozen", "--deny-warn",
+                "--target", target, stdout=subprocess.PIPE, encoding="utf-8",
+            )
+            if result.stdout.splitlines() != ["frame=1 point=0 offset=5"]:
+                raise RuntimeError(f"README client failed on {target}: " + result.stdout)
+        checks = client / "checks"
+        checks.mkdir()
+        (checks / "moon.pkg").write_text(
+            f'import {{ "{name}", }} for "test"\n', encoding="utf-8",
         )
-        (client / "moon.pkg").write_text(
-            f'import {{ "{name}", }} for "test"\n', encoding="utf-8"
-        )
-        (client / "client_test.mbt").write_text(
+        (checks / "client_test.mbt").write_text(
             """test "consume the packaged library" {
   guard @motion_delta.analyze([0,0,0],[1,2,3],1) is Some(result) else {
     abort("invalid input")
   }
   assert_true(result.shift == (1.0,2.0,3.0) && result.adjusted.value == 0)
 }
+
+test "use grouped summaries from a separate module" {
+  let a = FixedArray::make(12, 0.0)
+  let b = a.copy()
+  b[4] = 3
+  guard @motion_delta.grouped_profile(a, b, 4, group_size=2,
+      alignment=Median(frame=0)) is Ok(report) else { abort("groups") }
+  guard report.full.reference is Some(fit) else { abort("reference") }
+  assert_true(fit.within(tolerance=0) == Ok(3))
+  assert_true(report.groups[1].intervals(tolerance=0) == Ok([]))
+  assert_true(report.groups[0].stats.adjusted.value == 3)
+}
 """,
             encoding="utf-8",
         )
-        run("moon", "-C", root, "test", "client", "--frozen", "--deny-warn")
+        run("moon", "-C", root, "test", "client/checks", "--frozen", "--deny-warn")
 
 
 def check_zip(archive):

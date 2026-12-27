@@ -1,15 +1,19 @@
 # Motion Delta
 
-Find the largest change between two sampled 3D motions, in world coordinates and after subtracting one constant translation. Both measurements include the frame and point to inspect. The library runs independently of Blender.
+**Which point moved, when, and by how much?** This MoonBit library compares two 3D trajectories in the same coordinate system. It reports the original movement and the residual after subtracting one constant translation. You can keep a world-space check, look at individual points or group them into objects such as a bone with two endpoints.
 
-Looking for the Blender extension? In the full source tree, start with `.github/README.md` for the illustrated walkthrough or `docs/zh.md` for Chinese. The MoonBit package contains just the comparison library and JS binding.
+[Blender extension and demonstration](https://github.com/dreamideal07design/blender-motion-delta) · [中文使用说明](https://github.com/dreamideal07design/blender-motion-delta/blob/main/docs/zh.md) · [Public API](pkg.generated.mbti)
 
-## Run a comparison
+## Run the examples with MoonBit alone
 
-From the repository root, run `moon run examples/review --frozen` with MoonBit.
-No Blender or Node.js install is needed for this example. The two edits
-have the same largest world displacement. Only A has extra motion after
-removing the common translation.
+From the root of the source checkout or the extracted MoonBit library archive, run these commands with the MoonBit toolchain on PATH. The examples have no external package dependencies.
+
+```sh
+moon run examples/review --frozen
+moon run examples/paths --frozen
+```
+
+[The first example](examples/review/main.mbt) compares two edits of the same eight-frame clip. Both have a world peak of 0.625 units. Edit A also changes one point twice. Frame and point indices start at zero.
 
 ```console
 A  world=0.625  adjusted=0.125  runs=2
@@ -18,12 +22,28 @@ A  world=0.625  adjusted=0.125  runs=2
 B  world=0.625  adjusted=0  runs=0
 ```
 
-These are zero-based indices into an eight-frame example. The longer
-Blender walkthrough uses scene frame numbers and a different input.
+[The second example](examples/paths/main.mbt) uses measured positions from frames 66–68 of the bundled Blender scene. Its two tables arrive in different orders. Pairing by frame and label and aligning on the Cyan head identifies the displaced Amber tail. The printed frame is the original scene frame.
 
-## Try two frames
+```console
+Amber tail  frame=67  offset=0.113985 BU
+```
 
-In a consumer module with `dreamideal07design/motion_delta` available as a dependency, import the package in `moon.pkg`.
+## Use the library in a separate project
+
+For an offline installation, put the module directory containing this README in a fresh folder as `library/`. Create a sibling `client/` with the three files below. The [GitHub release](https://github.com/dreamideal07design/blender-motion-delta/releases/tag/v0.2.0) has a library-only archive named `motion_delta-moonbit-0.2.0.zip`. The local workspace resolves the dependency without contacting a registry.
+
+**`client/moon.mod`**
+
+```text
+name = "local/client"
+version = "0.1.0"
+
+import {
+  "dreamideal07design/motion_delta@0.2.0",
+}
+```
+
+**`client/moon.pkg`**
 
 ```moonbit
 import {
@@ -33,53 +53,70 @@ import {
 pkgtype(kind: "executable")
 ```
 
-Create `main.mbt`. The same point is sampled twice in each clip. The edit shifts the first sample five units to the right. On the second frame, it also moves three units up Y and four along Z.
+**`client/main.mbt`**
 
 ```moonbit
 fn main {
-  guard @motion_delta.analyze([0, 0, 0, 1, 0, 0], [5, 0, 0, 6, 3, 4], 1)
-    is Some(r) else {
-    abort("invalid input")
+  let before : FixedArray[Double] = [0, 0, 0, 1, 0, 0]
+  let after : FixedArray[Double] = [5, 0, 0, 6, 3, 4]
+  guard @motion_delta.profile(before, after, 1) is Ok(p) else {
+    abort("invalid samples")
   }
-  println("frame=\{r.adjusted.frame} point=\{r.adjusted.point} offset=\{r.adjusted.value}")
+  guard p.intervals(tolerance=0.1) is Ok(runs) else {
+    abort("invalid filter")
+  }
+  for run in runs {
+    let peak = run.peak
+    println("frame=\{peak.frame} point=\{peak.point} offset=\{peak.value}")
+  }
 }
 ```
 
-`moon run .` prints `frame=1 point=0 offset=5`. Frame and point indices start at zero. The greatest world-space change is √50. Removing the first displacement of (5, 0, 0) leaves a maximum distance of 5.
+Run these commands once from the folder containing `library/` and `client/`.
 
-To try this before registry publication, put the unzipped library and a sibling `app` directory in a clean folder. Add the two files above and the following `app/moon.mod`.
-
-```text
-name = "local/sample"
-version = "0.1.0"
-
-import {
-  "dreamideal07design/motion_delta@0.1.1",
-}
+```sh
+moon work init library client
+moon run client --frozen
 ```
 
-In the folder containing `app` and the library, run `moon work init library app` (substitute the actual library directory name) and then `moon run app --frozen`.
+The output is `frame=1 point=0 offset=5`. The first displacement is (5, 0, 0). Subtracting it from the second leaves (0, 3, 4), a distance of 5. CI runs the files above against the unpacked library.
 
-## Input and output
+## Choose an input
 
-`analyze(a, b, points)` takes two `FixedArray[Double]` buffers with corresponding frames and identical point order. For each frame, append XYZ for each point before moving to the next frame. `points` is an `Int32` from 1 to 4,096. Each buffer needs the same nonzero number of complete frames.
+- **Dense arrays.** Two `FixedArray[Double]` buffers contain XYZ for each point, then the next frame. Supply 1–4,096 points per frame, the same positive number of complete frames, the same point order, units and sampling times. Frame 0 means the first supplied sample, even for a slice.
+- **Labeled rows.** `pair_samples` takes two tables of `Sample` records plus `labels`, `first_frame` and `last_frame`. Every (frame, label) must occur exactly once on both sides. Names are case-sensitive. Negative frame numbers are allowed. Typed errors identify invalid bounds, counts, labels, duplicates and nonfinite coordinates. `pair.locate(peak)` resolves a result to its original frame and name.
 
-| Field | Meaning |
+## Choose an analysis
+
+| Entry point | What it returns |
 | --- | --- |
-| `world` | Largest Euclidean distance between corresponding points |
-| `shift` | Mean XYZ displacement of the points on the first frame, in input units |
-| `adjusted` | Largest distance after subtracting that one vector from every displacement |
+| `analyze(a, b, points)` | Optional world and adjusted peaks and shift, with the original first-frame mean |
+| `analyze_with(a, b, points, alignment)` | The same summary with a choice of reference and typed errors |
+| `profile(a, b, points, alignment=...)` | Summary, per-frame and per-point peaks, RMS distances and reference residuals |
+| `grouped_profile(a, b, points, group_size=2, alignment=...)` | A full profile and a timeline for each consecutive pair of points. Other exact divisors work too |
+| `p.intervals(tolerance=0.001, min_frames=2, space=Adjusted)` | Inclusive intervals in a profile or an individual group, in time order |
 
-Both peaks have `value`, `frame` and `point`. Equal maxima keep the earliest frame, then the first point. Invalid inputs, non-finite numbers and arithmetic overflow return `None`. Use a tolerance appropriate to the precision and scale of your samples.
+An interval continues while **at least one** point exceeds the threshold on every frame. Equality breaks the interval. The leading point may change. A minimum duration removes shorter runs without moving their boundaries or altering global peaks. `World` selects raw displacement and `Adjusted` selects the residual. A continuous change in one group may mask shorter changes in another. Use `groups[i].intervals(...)` for that group's own timeline.
 
-A first-pose change can bias the estimated translation. Check its direction and size against the intended edit. Rotation, scale, changing translations and time offsets remain visible. Two endpoints alone cannot show a pure twist around their common axis.
+Distances are Euclidean, in input units. RMS is the square root of the mean of squared 3D lengths across the selected samples. Exact ties keep the earliest frame, then the lowest point index. Invalid buffers, nonfinite inputs and squared-distance overflow produce errors. Zero is a valid measurement.
 
-The low-level `compare` binding returns nine doubles in order, world value/frame/point, adjusted value/frame/point, then shift X/Y/Z. Invalid input returns an empty array.
+## Choose the translation carefully
 
-## Check the library
+All methods apply **one vector to the entire clip**. Rotation, scale, a varying translation and changes in timing remain visible if they move a sampled point.
 
-Run `moon test --target wasm-gc --frozen` and `moon test --target js --frozen` in the library directory. The complete repository also has `python tools/check.py` for packaging and a separate consumer test. The optional Blender test uses a temporary offline configuration.
+| Alignment | When to use it |
+| --- | --- |
+| `Mean(frame=0)` | Default. Average the displacements on a frame where the points were expected to move together |
+| `Median(frame=0)` | Take the median on each coordinate axis. This can resist a minority of changed points. An even split averages the middle two displacements per axis |
+| `Anchor(frame=0, point=1)` | Use one trusted point on one frame. A later change in the anchor remains measurable |
+| `Translation(0.625, 0, 0)` | Verify a known intended move. Use zero on all axes to remove nothing |
 
-## License
+For a fitted shift, `p.reference` provides each residual on the reference frame. `fit.within(tolerance=...)` counts points at or below that tolerance, including the anchor. A median can fit no point. Even perfect agreement cannot verify the direction you intended. Fixed translations have no fitted reference.
 
-[GPL-3.0-or-later](LICENSE). AI tools were used in development, testing and documentation.
+The basic scan is linear in frames × points. The median additionally sorts three lists of point displacements. Profiles require space proportional to frames plus points. Grouped profiles also store one statistic per group per frame. The low-level `compare` function still returns world value/frame/point, adjusted value/frame/point and shift X/Y/Z as nine doubles, or an empty array for invalid input.
+
+## Verify
+
+Run `moon test --target wasm-gc --frozen`, `moon test --target js --frozen` or `moon test --target wasm --frozen`. The [full repository](https://github.com/dreamideal07design/blender-motion-delta/blob/main/docs/develop.md) adds the Node bridge, independent motion path checks and Blender installation tests.
+
+[GPL-3.0-or-later](LICENSE). AI tools assisted with development, tests and documentation.
