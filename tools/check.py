@@ -119,7 +119,8 @@ def check_zip(archive):
                 raise RuntimeError("Unexpected extension archive contents")
             bundle.extractall(td)
         root = Path(td)
-        compile((root / "__init__.py").read_bytes(), "__init__.py", "exec")
+        for script in root.glob("*.py"):
+            compile(script.read_bytes(), script.name, "exec")
         run(sys.executable, root / "sources/tools/build.py", "--core-only")
         if (root / "sources/addon/delta.mjs").read_bytes().replace(b"\r\n", b"\n") != (
             root / "delta.mjs"
@@ -186,6 +187,7 @@ if __name__ == "__main__":
     check_consumer()
     build.build_js()
     run("node", "--test", "tools/runner.test.mjs")
+    run(sys.executable, "tools/bridge_test.py")
     artifact = build.package()
     check_zip(artifact)
     if args.blender:

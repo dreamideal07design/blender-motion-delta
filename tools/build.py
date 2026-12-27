@@ -36,6 +36,7 @@ SOURCES = (
 )
 RUNTIME = (
     "__init__.py",
+    "bridge.py",
     "runner.mjs",
     "delta.mjs",
     "blender_manifest.toml",

@@ -1,18 +1,21 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Session-only before/after checks for points on a single Blender armature."""
+"""Session-only before/after checks on a single Blender armature."""
 
-import json
 import math
-import os
-import subprocess
-from pathlib import Path
 
 import bpy
 from bpy.app.handlers import persistent
-from bpy.props import BoolProperty, IntProperty
+from bpy.props import (
+    BoolProperty, EnumProperty, FloatProperty, FloatVectorProperty,
+    IntProperty, PointerProperty,
+)
+
+from .bridge import engine, measure
 
 cache = {}
 busy = False
+PAGE_SIZE = 4
+TEMP = {"SKIP_SAVE"}
 
 
 @persistent
@@ -20,57 +23,100 @@ def reset(*args):
     cache.clear()
 
 
-def engine():
-    # Only use absolute PATH entries. The current project directory is untrusted.
-    for entry in os.get_exec_path():
-        if not Path(entry).is_absolute():
-            continue
-        exe = Path(entry) / ("node.exe" if os.name == "nt" else "node")
-        if exe.is_file() and os.access(exe, os.X_OK):
-            return str(exe)
-    raise ValueError("需要本机 Node.js，请先让 Blender 能从 PATH 找到 node")
+def ui(en, zh):
+    """Use Blender's interface language unless a session override is selected."""
+    wm = bpy.context.window_manager
+    settings = getattr(wm, "motion_delta", None)
+    lang = settings.language if settings else "AUTO"
+    if lang == "AUTO":
+        return zh if bpy.app.translations.locale.lower().startswith("zh") else en
+    return zh if lang == "ZH" else en
 
 
-def measure(a, b, names, start):
-    runner = Path(__file__).resolve().with_name("runner.mjs")
-    env = {
-        k: v
-        for k, v in os.environ.items()
-        if k.upper() not in ("NODE_PATH", "NODE_OPTIONS")
-    }
-    req = json.dumps({"a": a, "b": b, "points": len(names) * 2}, allow_nan=False)
-    proc = subprocess.run(
-        [engine(), str(runner)],
-        check=False,
-        cwd=runner.parent,
-        env=env,
-        encoding="utf-8",
-        errors="replace",
-        capture_output=True,
-        input=req,
-        timeout=30,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+# Blender holds references to strings returned by dynamic enum callbacks.
+# Keep them alive in these tuples and in the recording cache.
+SPACES = (
+    (("adjusted", "After alignment", "", 0), ("world", "World", "", 1)),
+    (("adjusted", "对齐后", "", 0), ("world", "世界坐标", "", 1)),
+)
+MODES = (
+    (("MEAN", "Average all points", "", 0), ("HEAD", "Bone head", "", 1),
+     ("TAIL", "Bone tail", "", 2), ("FIXED", "Known translation", "", 3)),
+    (("MEAN", "全部测点均值", "", 0), ("HEAD", "指定骨骼头端", "", 1),
+     ("TAIL", "指定骨骼尾端", "", 2), ("FIXED", "已知平移", "", 3)),
+)
+ALL = (("ALL", "All bones", "", 0), ("ALL", "全部骨骼", "", 0))
+
+
+def focus_items(self, context):
+    return [ui(*ALL), *cache.get("items", ())]
+
+
+def reset_page(self, context):
+    self.page = 0
+
+
+class MD_Settings(bpy.types.PropertyGroup):
+    language: EnumProperty(
+        items=[("AUTO", "Auto / 自动", ""), ("EN", "English", ""), ("ZH", "中文", "")],
+        default="AUTO", options=TEMP,
     )
-    if proc.returncode:
-        raise RuntimeError("计算失败，请确认 Node.js 版本和输入。" + proc.stderr[:130])
-    out = json.loads(proc.stdout)
+    expanded: BoolProperty(options=TEMP)
+    mode: EnumProperty(items=lambda self, ctx: ui(*MODES), default=0, options=TEMP)
+    anchor: EnumProperty(items=lambda self, ctx: cache.get("items", ()), options=TEMP)
+    custom: BoolProperty(options=TEMP)
+    frame: IntProperty(options=TEMP)
+    shift: FloatVectorProperty(size=3, precision=6, options=TEMP)
+    space: EnumProperty(items=lambda self, ctx: ui(*SPACES), default=0, options=TEMP)
+    tolerance: FloatProperty(min=0, default=0.001, precision=6, step=0.1, options=TEMP)
+    duration: IntProperty(min=1, max=3001, default=1, options=TEMP)
+    focus: EnumProperty(items=focus_items, default=0, options=TEMP, update=reset_page)
+    page: IntProperty(min=0, options=TEMP)
 
-    def peak(offset):
-        f, ix = int(out[offset + 1]), int(out[offset + 2])
-        return {
-            "frame": f + start,
-            "bone": names[ix // 2],
-            "tip": bool(ix % 2),
-            "value": out[offset],
-        }
 
-    return {"world": peak(0), "adjusted": peak(3), "shift": out[6:]}
+def require_node():
+    try:
+        engine()
+    except FileNotFoundError:
+        raise ValueError(ui("Install Node.js on PATH and restart Blender",
+                            "未找到 Node.js，请安装后重启 Blender")) from None
+
+
+def span(context, preview):
+    sc = context.scene
+    if not preview:
+        return cache["start"], cache["end"]
+    if not sc.use_preview_range:
+        raise ValueError(ui("Set a timeline preview range first", "先在时间线上设置预览范围"))
+    lo, hi = sc.frame_preview_start, sc.frame_preview_end
+    if not cache["start"] <= lo <= hi <= cache["end"]:
+        raise ValueError(ui("Preview is outside the recording", "预览范围超出已记录的动作"))
+    return lo, hi
+
+
+def options(context, bounds):
+    prefs = context.window_manager.motion_delta
+    config = dict(tolerance=prefs.tolerance, min_frames=prefs.duration,
+                  space=prefs.space, group_size=2)
+    if prefs.mode == "FIXED":
+        config["translation"] = list(prefs.shift)
+    else:
+        lo, hi = bounds
+        frame = prefs.frame if prefs.custom else lo
+        if not lo <= frame <= hi:
+            raise ValueError(ui(f"Reference must be in {lo}–{hi}", f"参考帧必须在 {lo}–{hi} 内"))
+        config["frame"] = frame - lo
+        if prefs.mode != "MEAN":
+            if not prefs.anchor:
+                raise ValueError(ui("Choose a recorded bone", "请选择已记录的骨骼"))
+            config["point"] = int(prefs.anchor) * 2 + int(prefs.mode == "TAIL")
+    return config
 
 
 def identity(context):
     scene, ob = context.scene, context.active_object
     if not ob or ob.type != "ARMATURE":
-        raise ValueError("请先选中一个骨架")
+        raise ValueError(ui("Select an armature", "请先选中一个骨架"))
     return (
         scene.session_uid,
         context.view_layer.name,
@@ -87,14 +133,14 @@ def identity(context):
 
 def guard(context):
     if not cache:
-        raise ValueError("尚未记录原动作")
+        raise ValueError(ui("Record the baseline first", "尚未记录原动作"))
     if identity(context) != cache["signature"]:
-        raise ValueError("骨架、视图层、帧范围或帧率有变化，请恢复记录时的设置")
+        raise ValueError(ui("Restore the rig, layer, range and FPS", "骨架、视图层、帧范围或帧率有变化，请恢复记录时的设置"))
     if context.active_object.mode == "EDIT":
-        raise ValueError("请先退出编辑模式")
+        raise ValueError(ui("Leave Edit Mode first", "请先退出编辑模式"))
     for name in cache["names"]:
         if name not in context.active_object.pose.bones:
-            raise ValueError("测点骨骼已改名或移除，不能匹配 " + name)
+            raise ValueError(ui("Missing recorded bone: ", "测点骨骼已改名或移除，不能匹配 ") + name)
 
 
 def layer_state(context):
@@ -103,7 +149,7 @@ def layer_state(context):
         return None
     return (
         ad.action.session_uid if ad.action else 0,
-        ad.use_nla,
+        ad.action_slot_handle, ad.use_nla,
         tuple((tr.name, tr.mute, tr.is_solo) for tr in ad.nla_tracks),
     )
 
@@ -132,7 +178,8 @@ def validate_samples(values, names, start):
         if not math.isfinite(coordinate):
             frame, bone = divmod(i // 6, len(names))
             raise ValueError(
-                f"第 {start + frame} 帧骨骼 {names[bone]} 的坐标无效，请检查动作和约束后重试"
+                ui(f"Invalid coordinate at frame {start + frame} on {names[bone]}",
+                   f"第 {start + frame} 帧骨骼 {names[bone]} 的坐标无效")
             )
 
 
@@ -148,7 +195,7 @@ def can_jump(result, peak):
 def read_selected(context):
     ob = context.active_object
     if not ob or ob.type != "ARMATURE" or ob.mode != "POSE":
-        raise ValueError("进入姿态模式，选中想对照的骨骼")
+        raise ValueError(ui("Select bones in Pose Mode", "进入姿态模式，选中想对照的骨骼"))
     return sorted(
         b.name for b in (context.selected_pose_bones_from_active_object or [])
     )
@@ -156,8 +203,8 @@ def read_selected(context):
 
 class MD_OT_record(bpy.types.Operator):
     bl_idname = "motion_delta.record"
-    bl_label = "记下原动作"
-    bl_description = "记录选中骨骼头尾的世界轨迹，只在本次会话中保留一份"
+    bl_label = "Record Baseline"
+    bl_description = "Keep one recording of selected endpoints in memory"
 
     @classmethod
     def poll(cls, context):
@@ -181,38 +228,63 @@ class MD_OT_record(bpy.types.Operator):
             sc = context.scene
             count = sc.frame_end - sc.frame_start + 1
             if not 1 <= len(names) <= 32:
-                raise ValueError("选择 1 到 32 根测点骨骼")
+                raise ValueError(ui("Select 1–32 bones", "选择 1 到 32 根测点骨骼"))
             if not 1 <= count <= 3001 or count * len(names) > 50000:
                 raise ValueError(
-                    "请选择较少骨骼或缩短场景范围，最多 3001 帧和 50000 个骨帧"
+                    ui("Limit: 3,001 frames and 50,000 bone-frames", "请选择较少骨骼或缩短场景范围，最多 3001 帧和 50000 个骨帧")
                 )
-            engine()
+            require_node()
             sig = identity(context)
             values = sample(context, names)
             if sig != identity(context):
-                raise ValueError("采样期间场景已改变")
+                raise ValueError(ui("Scene changed during sampling", "采样期间场景已改变"))
             validate_samples(values, names, sc.frame_start)
             cache.update(
                 signature=sig,
                 names=names,
+                items=[(str(i), name, "", i + 1) for i, name in enumerate(names)],
                 rig=context.active_object.name,
                 start=sc.frame_start,
                 end=sc.frame_end,
                 values=values,
             )
+            prefs = context.window_manager.motion_delta
+            prefs.focus = "ALL"
+            prefs.anchor = "0"
+            prefs.custom = False
+            prefs.frame = sc.frame_start
             return {"FINISHED"}
         except Exception as e:
+            reset()
             self.report({"ERROR"}, str(e)[:200])
             return {"CANCELLED"}
         finally:
             busy = False
 
 
+def same_scan(context, result):
+    return (
+        result["layers"] == layer_state(context)
+        and result["span"] == span(context, result["preview"])
+        and result["options"] == options(context, result["span"])
+    )
+
+
+def selected(context):
+    """Validate the last scan again when acting on a button or shortcut."""
+    guard(context)
+    result = cache.get("result")
+    if not result or not same_scan(context, result):
+        raise ValueError(ui("Compare again after changes", "动作或设置已更改，请重新对比"))
+    focus = context.window_manager.motion_delta.focus
+    return result if focus == "ALL" else result["groups"][int(focus)]
+
+
 class MD_OT_compare(bpy.types.Operator):
     bl_idname = "motion_delta.compare"
-    bl_label = "对比当前动作"
-    bl_description = "重新采样同一个骨架，保留原记录，无需再次选择骨骼"
-    preview: BoolProperty(name="仅当前预览范围", default=False, options={"SKIP_SAVE"})
+    bl_label = "Compare Motion"
+    bl_description = "Resample the same rig and compare against the recording"
+    preview: BoolProperty(name="Preview range only", default=False, options=TEMP)
 
     def execute(self, context):
         global busy
@@ -222,23 +294,23 @@ class MD_OT_compare(bpy.types.Operator):
         cache.pop("result", None)
         try:
             guard(context)
-            sc = context.scene
-            lo, hi = cache["start"], cache["end"]
-            if self.preview:
-                if not sc.use_preview_range:
-                    raise ValueError("先在时间线上设置预览范围")
-                lo, hi = sc.frame_preview_start, sc.frame_preview_end
-                if not cache["start"] <= lo <= hi <= cache["end"]:
-                    raise ValueError("预览范围超出已记录的动作")
-            data = sample(context, cache["names"], (lo, hi))
+            require_node()
+            lo, hi = span(context, self.preview)
+            scan = dict(span=(lo, hi), preview=self.preview,
+                        options=options(context, (lo, hi)), layers=layer_state(context))
+            names = cache["names"]
+            data = sample(context, names, (lo, hi))
             guard(context)
-            validate_samples(data, cache["names"], lo)
-            width = 6 * len(cache["names"])
+            if not same_scan(context, scan):
+                raise ValueError(ui("Settings changed during sampling", "采样期间设置有变化"))
+            validate_samples(data, names, lo)
+            width = 6 * len(names)
             start = (lo - cache["start"]) * width
             original = cache["values"][start : start + (hi - lo + 1) * width]
-            validate_samples(original, cache["names"], lo)
-            cache["result"] = measure(original, data, cache["names"], lo)
-            cache["result"].update(span=(lo, hi), layers=layer_state(context))
+            validate_samples(original, names, lo)
+            scan.update(measure(original, data, names, lo, scan["options"]))
+            context.window_manager.motion_delta.page = 0
+            cache["result"] = scan
             return {"FINISHED"}
         except Exception as e:
             self.report({"ERROR"}, str(e)[:200])
@@ -249,11 +321,14 @@ class MD_OT_compare(bpy.types.Operator):
 
 class MD_OT_clear(bpy.types.Operator):
     bl_idname = "motion_delta.clear"
-    bl_label = "清除临时记录"
-    bl_description = "只清除对照记录，不会还原动作"
+    bl_label = "Clear Recording"
+    bl_description = "Forget the recording without undoing edits"
 
     def invoke(self, context, event):
-        return context.window_manager.invoke_confirm(self, event)
+        return context.window_manager.invoke_confirm(
+            self, event, title=ui("Forget the recording?", "清除临时记录？"),
+            confirm_text=ui("Clear", "清除"),
+        )
 
     def execute(self, context):
         if busy:
@@ -262,101 +337,200 @@ class MD_OT_clear(bpy.types.Operator):
         return {"FINISHED"}
 
 
-class MD_OT_frame(bpy.types.Operator):
-    bl_idname = "motion_delta.frame"
-    bl_label = "回看该帧"
-    frame: IntProperty()
+class MD_OT_page(bpy.types.Operator):
+    bl_idname = "motion_delta.page"
+    bl_label = "Review More Intervals"
+    index: IntProperty(options=TEMP)
 
     def execute(self, context):
         if busy:
             return {"CANCELLED"}
         try:
-            guard(context)
-            result = cache.get("result")
-            if result is None or result["layers"] != layer_state(context):
-                raise ValueError("请先对比当前动作")
-            if not any(
-                peak["frame"] == self.frame and can_jump(result, peak)
-                for peak in (result["world"], result["adjusted"])
-            ):
-                raise ValueError("只能回看本次对比中有变化的峰值帧")
+            runs = selected(context)["intervals"]
+        except ValueError:
+            return {"CANCELLED"}
+        if not 0 <= self.index * PAGE_SIZE < len(runs):
+            return {"CANCELLED"}
+        context.window_manager.motion_delta.page = self.index
+        return {"FINISHED"}
+
+
+class MD_OT_frame(bpy.types.Operator):
+    bl_idname = "motion_delta.frame"
+    bl_label = "Jump to Peak"
+    frame: IntProperty(options=TEMP)
+
+    def execute(self, context):
+        global busy
+        if busy:
+            return {"CANCELLED"}
+        try:
+            scope = selected(context)
+            result = cache["result"]
+            stats = scope.get("stats", scope)
+            peaks = [stats["world"], stats["adjusted"]]
+            peaks.extend(run["peak"] for run in scope["intervals"])
+            if not any(p["frame"] == self.frame and can_jump(result, p) for p in peaks):
+                raise ValueError(ui("Choose a peak in the current review", "只能回看当前结果的峰值帧"))
+            busy = True
             context.scene.frame_set(self.frame)
             return {"FINISHED"}
         except ValueError as e:
             self.report({"WARNING"}, str(e))
             return {"CANCELLED"}
+        finally:
+            busy = False
+
+
+def endpoint(p):
+    return p["bone"] + (ui(" · tail", " · 尾端") if p["tip"] else ui(" · head", " · 头端"))
+
+
+def draw_setup(layout, prefs):
+    layout.prop(prefs, "expanded", text=ui("Alignment & filters", "对齐和筛选"),
+                icon="TRIA_DOWN" if prefs.expanded else "TRIA_RIGHT", emboss=False)
+    if not prefs.expanded:
+        return
+    box = layout.box()
+    box.prop(prefs, "mode", text=ui("Shift", "平移基准"))
+    if prefs.mode == "FIXED":
+        box.prop(prefs, "shift", text="BU")
+    else:
+        if prefs.mode != "MEAN":
+            box.prop(prefs, "anchor", text=ui("Bone", "骨骼"))
+        box.prop(prefs, "custom", text=ui("Set reference frame", "指定参考帧"))
+        if prefs.custom:
+            box.prop(prefs, "frame", text=ui("Frame", "帧"))
+        else:
+            box.label(text=ui("Uses first frame of scan", "默认用对比范围的首帧"))
+    box.prop(prefs, "space", text=ui("Filter", "筛选依据"))
+    box.prop(prefs, "tolerance", text=ui("Tolerance (BU)", "容差 (BU)"))
+    box.prop(prefs, "duration", text=ui("Min frames", "最少连续帧数"))
+
+
+def draw_runs(layout, prefs, scope):
+    runs = scope["intervals"]
+    box = layout.box()
+    space = ui("World", "世界坐标") if prefs.space == "world" else ui("Aligned", "对齐后")
+    n = len(runs)
+    box.label(text=ui(f"{space} · {n} intervals", f"{space} · 超差 {n} 段"))
+    tol = f"{prefs.tolerance:.6g}"
+    box.label(text=ui(f"> {tol} BU for ≥ {prefs.duration} frames",
+                      f"> {tol} BU，连续 ≥ {prefs.duration} 帧"))
+    if not n:
+        box.label(text=ui("No intervals match the filter", "没有符合筛选条件的区间"))
+        return
+    i = prefs.page * PAGE_SIZE
+    for run in runs[i : i + PAGE_SIZE]:
+        a, b, p = run["first"], run["last"], run["peak"]
+        label = f"{a}–{b}" if a != b else str(a)
+        box.label(text=f"{label}  ·  {endpoint(p)}")
+        box.operator("motion_delta.frame", icon="PLAY",
+                     text=f"{p['value']:.6g} BU  →  {p['frame']}").frame = p["frame"]
+    if n > PAGE_SIZE:
+        row = box.row(align=True)
+        if i:
+            row.operator("motion_delta.page", text="", icon="TRIA_LEFT").index = prefs.page - 1
+        row.label(text=f"{prefs.page + 1} / {(n + PAGE_SIZE - 1) // PAGE_SIZE}")
+        if i + PAGE_SIZE < n:
+            row.operator("motion_delta.page", text="", icon="TRIA_RIGHT").index = prefs.page + 1
+
+
+def draw_result(layout, context, prefs):
+    scope = selected(context)
+    result = cache["result"]
+    start, end = result["span"]
+    layout.label(text=ui(f"Last scan {start}–{end} · rescan edits",
+                         f"上次对比 {start}–{end} · 编辑后请重测"), icon="INFO")
+    layout.prop(prefs, "focus", text=ui("Inspect", "查看"))
+    draw_runs(layout, prefs, scope)
+    stats = scope.get("stats", scope)
+    box = layout.box()
+    box.label(text=ui("Peaks before filtering", "未经筛选的峰值"))
+    for key, title in (("world", ui("World", "世界坐标")), ("adjusted", ui("Aligned", "对齐后"))):
+        p = stats[key]
+        box.label(text=f"{title}  ·  {p['value']:.6g} BU")
+        if can_jump(result, p):
+            f = p["frame"]
+            box.label(text=endpoint(p))
+            box.operator("motion_delta.frame", text=ui(f"Go to frame {f}", f"回看第 {f} 帧")).frame = f
+    key = prefs.space
+    box = layout.box()
+    if prefs.focus == "ALL":
+        f = context.scene.frame_current
+        if start <= f <= end:
+            row = result["frames"][f - start]
+            box.label(text=ui(f"Frame {f} · all bones", f"第 {f} 帧 · 全部骨骼"))
+            box.label(text=f"{row[key]['value']:.6g} BU  ·  {endpoint(row[key])}")
+            box.label(text=f"RMS  {row[key + '_rms']:.6g} BU")
+        else:
+            box.label(text=ui("Frame outside last scan", "当前帧不在上次扫描范围内"))
+    else:
+        first = 2 * int(prefs.focus)
+        box.label(text=ui("Endpoint peaks", "骨骼端点峰值"))
+        for p in result["points"][first:first+2]:
+            tip = p[key]
+            box.label(text=f"{endpoint(tip)}  ·  {tip['value']:.6g} BU")
+        box.label(text=f"RMS  {stats[key + '_rms']:.6g} BU")
+    box = layout.box()
+    box.label(text=ui("Subtracted shift · world BU", "扣除的平移 · 世界坐标 BU"))
+    for axis, amount in zip("XYZ", result["shift"]):
+        box.label(text=f"{axis}    {amount:+.7g}")
 
 
 class MD_PT_review(bpy.types.Panel):
-    bl_label = "改前改后 · 测量"
-    bl_category = "动作检查"
+    bl_label = "Motion Delta"
+    bl_category = "Motion Delta"
     bl_region_type = "UI"
     bl_space_type = "VIEW_3D"
 
     def draw(self, context):
-        l = self.layout
+        layout = self.layout
+        prefs = context.window_manager.motion_delta
+        layout.prop(prefs, "language", text=ui("Language", "语言"))
+        sc = context.scene
         if not cache:
-            l.label(text="在姿态模式选骨，记录后再编辑")
-            sc = context.scene
-            l.label(text=f"扫描场景 {sc.frame_start}–{sc.frame_end} 帧")
+            layout.label(text=ui("Select bones in Pose Mode", "在姿态模式选骨，记录后再编辑"))
+            layout.label(text=ui(f"Scene frames {sc.frame_start}–{sc.frame_end}",
+                                 f"扫描场景 {sc.frame_start}–{sc.frame_end} 帧"))
             try:
-                engine()
-            except ValueError:
-                l.label(text="未找到 Node.js，请安装后重启 Blender", icon="ERROR")
+                require_node()
+            except ValueError as e:
+                layout.label(text=str(e), icon="ERROR")
                 return
-            l.operator("motion_delta.record", icon="PINNED")
-            l.label(text="仅记录骨骼两端坐标，不能还原动作")
+            layout.operator("motion_delta.record", text=ui("Record baseline", "记下原动作"),
+                            icon="PINNED")
+            layout.label(text=ui("Positions only · no restore", "仅记录端点，不能还原动作"))
             return
-        l.label(text=f"{cache['rig']}  ·  {cache['start']}–{cache['end']} 帧")
-        l.label(text=f"已记录 {len(cache['names'])} 根骨骼，关闭文件即清除")
-        for name in cache["names"][:4]:
-            l.label(text=name, icon="BONE_DATA")
-        if len(cache["names"]) > 4:
-            l.label(text="其余骨骼一并对照")
+        layout.label(text=f"{cache['rig']}  ·  {cache['start']}–{cache['end']}")
+        n = len(cache["names"])
+        layout.label(text=ui(f"{n} bones · in memory", f"已记录 {n} 根骨骼 · 临时保存"))
         try:
             guard(context)
-            l.operator("motion_delta.compare", icon="VIEWZOOM").preview = False
-            sc = context.scene
+            draw_setup(layout, prefs)
+            layout.operator("motion_delta.compare", icon="VIEWZOOM",
+                            text=ui("Compare motion", "对比当前动作")).preview = False
             if sc.use_preview_range:
-                label = f"仅对比预览段 {sc.frame_preview_start}–{sc.frame_preview_end}"
-                l.operator("motion_delta.compare", text=label).preview = True
-            if "result" in cache and cache["result"]["layers"] != layer_state(context):
-                l.label(text="动作或轨道开关变了，请重新对比", icon="INFO")
-            elif "result" in cache:
-                start, end = cache["result"]["span"]
-                l.label(text=f"上次对比 {start}–{end} · 编辑后请重测", icon="INFO")
-                box = l.box()
-                box.label(text=f"第 {start} 帧平均位移 · 世界坐标 BU")
-                for axis, amount in zip("XYZ", cache["result"]["shift"]):
-                    box.label(text=f"{axis}    {amount:+.7g}")
-                for key, text in [
-                    ("world", "世界坐标最大变化"),
-                    ("adjusted", "扣除首帧共同平移后"),
-                ]:
-                    r = cache["result"][key]
-                    box = l.box()
-                    box.label(text=text)
-                    box.label(text=f"{r['value']:.6g} BU")
-                    if can_jump(cache["result"], r):
-                        box.label(
-                            text=r["bone"] + (" · 尾端" if r["tip"] else " · 头端")
-                        )
-                        box.operator(
-                            "motion_delta.frame", text=f"回看第 {r['frame']} 帧"
-                        ).frame = r["frame"]
-                l.label(text="两端位移无法判断扭转或帧间变化")
+                bounds = f"{sc.frame_preview_start}–{sc.frame_preview_end}"
+                layout.operator("motion_delta.compare",
+                                text=ui("Compare preview ", "仅对比预览段 ") + bounds).preview = True
+            if "result" in cache:
+                draw_result(layout, context, prefs)
         except ValueError as e:
-            l.label(text=str(e), icon="INFO")
-        l.operator("motion_delta.clear", icon="TRASH")
+            layout.label(text=str(e), icon="INFO")
+        layout.operator("motion_delta.clear", text=ui("Clear recording", "清除临时记录"),
+                        icon="TRASH")
 
 
-classes = (MD_OT_record, MD_OT_compare, MD_OT_frame, MD_OT_clear, MD_PT_review)
+classes = (MD_Settings, MD_OT_record, MD_OT_compare, MD_OT_frame, MD_OT_page,
+           MD_OT_clear, MD_PT_review)
 
 
 def register():
     reset()
     for c in classes:
         bpy.utils.register_class(c)
+    bpy.types.WindowManager.motion_delta = PointerProperty(type=MD_Settings, options=TEMP)
     bpy.app.handlers.load_pre.append(reset)
 
 
@@ -364,5 +538,6 @@ def unregister():
     if reset in bpy.app.handlers.load_pre:
         bpy.app.handlers.load_pre.remove(reset)
     reset()
+    del bpy.types.WindowManager.motion_delta
     for c in reversed(classes):
         bpy.utils.unregister_class(c)

@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "motion_delta"
-version = "0.1.1"
+version = "0.2.0"
 name = "Motion Delta · 改前改后"
 tagline = "Compare selected bone endpoints before and after an edit"
 maintainer = "Motion Delta contributors"
