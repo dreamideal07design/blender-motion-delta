@@ -23,6 +23,14 @@ test('the documented JSON example exercises grouped anchor alignment', () => {
   assert.deepEqual(data.summary.adjusted, peak)
   assert.deepEqual(data.intervals, [{ first: 1, last: 1, peak }])
   assert.deepEqual(data.groups[0].intervals, data.intervals)
+  const repeat = JSON.parse('{' + guide.match(/`("repeat": \[[^\]]+\])`/)[1] + '}')
+  const twice = run(JSON.stringify({ ...JSON.parse(sample), ...repeat }))
+  assert.equal(twice.status, 0, twice.stderr)
+  const report = JSON.parse(twice.stdout)
+  assert.deepEqual(report.intervals, data.intervals)
+  assert.deepEqual(report.repeat, {
+    first_only: 1, second_only: 0, first_mismatch: 1, spread: peak,
+  })
 })
 
 test('stdin/stdout preserve the nine values and zero-based indices', () => {

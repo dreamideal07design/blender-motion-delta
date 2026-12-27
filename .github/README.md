@@ -41,6 +41,7 @@ In **Inspect**, switch from all bones to **Cyan**. The interval disappears becau
 - **Verify an intended shift.** In **Alignment & filters**, choose **Known translation** and enter the expected world XYZ in BU. A wrong move can look perfect if you subtract its own measured shift. Check the reported vector too.
 - **Handle a changed first pose.** Choose a different frame, a trusted bone head or tail, or the median per axis. Compare again. The reference readout counts endpoints fitting the shift within tolerance. A poor fit is a cue to check the reference.
 - **Review sustained changes.** Choose world or aligned distances, a tolerance and a minimum duration. Compare again. Peak values remain unfiltered. Intervals require a distance strictly above the threshold, for at least that many consecutive frames. Inspect each match to decide whether it was intentional.
+- **Investigate inconsistent results.** Turn on **Repeat current scan** under **Alignment & filters**. The extension samples the current motion twice against the same baseline. Check the largest raw difference between passes and jump to the first frame whose filtered result changes. The original intervals remain visible.
 
 ## Limits and privacy
 

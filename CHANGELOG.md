@@ -7,6 +7,7 @@
 - Align using a mean, a coordinate median, one point on one frame or a known translation. Check how many reference points agree within tolerance.
 - Pair observations by frame and label. Two runnable MoonBit examples cover a synthetic clip and measured Blender motion paths.
 - Switch between English and Simplified Chinese, browse intervals and jump to a peak. Changing the scan settings or NLA switches invalidates old jump targets.
+- Optionally repeat the current scan and see how two passes differ against the same recording. Jump to a raw difference or the first disagreement in filtered frames.
 - Preserve tiny nonzero motion in peak selection. Keep the original `analyze` and nine-value `compare` entry points.
 - Test three MoonBit targets, exercise the packaged README example in a separate project, and compare the installed Blender extension with independently baked motion paths.
 

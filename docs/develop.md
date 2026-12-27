@@ -54,7 +54,10 @@ The adjustment is (2, 0, 0). The adjusted peak is 5 at zero-based frame 1, point
 - `review.tolerance` is required and nonnegative. Optional `min_frames` defaults to 1, `space` to `"adjusted"`. Use `"world"` for raw motion.
 - For a fitted shift the optional reference `frame` defaults to 0. Choose `estimator` (`"mean"` or `"median"`) or a zero-based `point`. For a known shift specify only `translation` as an XYZ array in place of the fitting options. `reference` is null for this mode.
 - Optional `group_size` must be a positive divisor of `points`. Group reports include inclusive point bounds, statistics and intervals. The full group timelines remain available through the MoonBit API.
+- Include `repeat` alongside `b` for a second capture of the edited motion, with the same layout. It requires `review`. The report adds `second_shift` and a `repeat` object. The latter contains the raw inter-pass `spread` peak, `first_only` and `second_only` frame counts after filtering, and a zero-based `first_mismatch` or null. Each requested group has its own `repeat` object. Without a second capture these diagnostics are null.
 - Each invocation consumes one trusted local request. Invalid input returns a nonzero exit and a diagnostic on stderr. No network service is started.
+
+To try a disagreement, keep the example above and add the top-level field `"repeat": [2,0,0, 3,0,0, 2,0,0, 3,0,0]`. The first result still includes frame 1. The replay reports `first_only = 1`, `second_only = 0`, `first_mismatch = 1` and a raw inter-pass peak of 5. Both passes fit the same shift here.
 
 ## Reproduce the independent measurement
 

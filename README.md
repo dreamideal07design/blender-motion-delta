@@ -95,10 +95,20 @@ The output is `frame=1 point=0 offset=5`. The first displacement is (5, 0, 0). S
 | `profile(a, b, points, alignment=...)` | Summary, per-frame and per-point peaks, RMS distances and reference residuals |
 | `grouped_profile(a, b, points, group_size=2, alignment=...)` | A full profile and a timeline for each consecutive pair of points. Other exact divisors work too |
 | `p.intervals(tolerance=0.001, min_frames=2, space=Adjusted)` | Inclusive intervals in a profile or an individual group, in time order |
+| `recheck(a, b, again, points, group_size=2, tolerance=0.001)` | Compare two readings of the edit with one baseline. Get the first profile plus global and per-group repeatability diagnostics |
 
 An interval continues while **at least one** point exceeds the threshold on every frame. Equality breaks the interval. The leading point may change. A minimum duration removes shorter runs without moving their boundaries or altering global peaks. `World` selects raw displacement and `Adjusted` selects the residual. A continuous change in one group may mask shorter changes in another. Use `groups[i].intervals(...)` for that group's own timeline.
 
 Distances are Euclidean, in input units. RMS is the square root of the mean of squared 3D lengths across the selected samples. Exact ties keep the earliest frame, then the lowest point index. Invalid buffers, nonfinite inputs and squared-distance overflow produce errors. Zero is a valid measurement.
+
+## Check repeatability
+
+If a simulation or constrained rig gives slightly different samples on each pass, measure that variation before interpreting a small edit. Pass `a` as the baseline, `b` as the first capture of the edited motion and `again` as the second. Use identical frame and point ordering throughout.
+
+- `primary` contains the first grouped profile. The second pass uses the same alignment rule and estimates its own `second_shift`.
+- `overall.spread` measures the peak **raw** distance between the two current captures. It is independent of the baseline and the threshold.
+- `overall.first_only` and `overall.second_only` count frames passing the interval filter on just one capture, after the duration rule. `first_mismatch` gives the first such index, or `None`. `groups[i]` reports the same measures for one group.
+- Agreement on a set of frames can coexist with different distances. A repeated capture cannot establish the stability of the original baseline or diagnose the cause of a difference.
 
 ## Choose the translation carefully
 
