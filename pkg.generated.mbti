@@ -8,6 +8,8 @@ pub fn analyze_with(FixedArray[Double], FixedArray[Double], Int32, Alignment) ->
 
 pub fn compare(FixedArray[Double], FixedArray[Double], Int32) -> FixedArray[Double]
 
+pub fn profile(FixedArray[Double], FixedArray[Double], Int32, alignment? : Alignment) -> Result[Profile, MotionError]
+
 // Errors
 
 // Types and methods
@@ -41,6 +43,20 @@ pub struct Peak {
   value : Double
   frame : Int32
   point : Int32
+}
+
+pub struct Profile {
+  summary : Comparison
+  frames : ReadOnlyArray[Statistics]
+  points : ReadOnlyArray[Statistics]
+}
+
+#derive(Eq)
+pub struct Statistics {
+  world : Peak
+  adjusted : Peak
+  world_rms : Double
+  adjusted_rms : Double
 }
 
 // Type aliases
