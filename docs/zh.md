@@ -1,6 +1,6 @@
 # Motion Delta · 改前改后
 
-[English](../.github/README.md) · [下载 Blender 插件](https://github.com/dreamideal07design/blender-motion-delta/releases/download/v0.2.0/motion_delta-0.2.0.zip) · [下载示例](https://github.com/dreamideal07design/blender-motion-delta/releases/download/v0.2.0/Probe.blend) · [MoonBit 接口](../README.md)
+[English](../.github/README.md) · [Mooncakes 0.2.0](https://mooncakes.io/docs/dreamideal07design/motion_delta@0.2.0) · [下载 Blender 插件](https://github.com/dreamideal07design/blender-motion-delta/releases/download/v0.2.0/motion_delta-0.2.0.zip) · [下载示例](https://github.com/dreamideal07design/blender-motion-delta/releases/download/v0.2.0/Probe.blend) · [MoonBit 接口](../README.md)
 
 **把整段动画向右挪了，手上的动作有没有跟着变？** 修改前记录骨骼两端的位置，修改后做一次对比。插件会列出值得检查的区间，点击就能回到变化最大的一帧。你还可以单独检查某根骨骼。
 
@@ -15,7 +15,9 @@
 | 运行三维运动分析库 | MoonBit | 在源码目录运行 `moon run examples/review --frozen`，再运行 `moon run examples/paths --frozen` |
 | 在动画上检查改动 | Blender 5.2 和 Node.js 24 | 下载页面顶部的插件 ZIP 和示例文件，按下面的顺序操作 |
 
-第一个 MoonBit 例子用了两段人为设计的动作，最大位移相同，扣除平移后只有 A 留下两段变化。第二个例子取了 Blender 实测的第 66–68 帧，先按名称和帧号把顺序不同的两份记录配好，再定位到原场景的第 67 帧。只试这两个例子时无需安装 Blender 或 Node.js。[独立项目接入说明](../README.md)
+两个例子只需 MoonBit。第一个例子里，两稿最大位移相同，扣除平移后 A 有两段超差，B 没有。第二个例子取了 Blender 实测的第 66–68 帧，按名称和帧号配对后，定位到第 67 帧的 Amber 尾端，偏差为 0.113985 BU。
+
+要在自己的 MoonBit 项目中使用这个库，进入该项目目录，运行 `moon add dreamideal07design/motion_delta@0.2.0`。[独立项目接入说明](../README.md#use-the-library-in-a-separate-project)给出了包导入方式和最小调用示例。
 
 ## 在 Blender 里试一次
 
@@ -23,8 +25,8 @@
 2. 打开 **编辑 → 偏好设置 → 获取扩展**，在右上角菜单选择 **从磁盘安装**。请选择 **`motion_delta-0.2.0.zip`** 原包并启用扩展，保留压缩格式。[发行页](https://github.com/dreamideal07design/blender-motion-delta/releases/tag/v0.2.0)里的 MoonBit 库包和 Source code 用于开发。
 3. 打开 **Probe.blend** 并载入它的界面布局。文件已选中两根骨骼，处于姿态模式。把鼠标移到三维视口，按 **N**，打开 **Motion Delta**。顶部可切换简体中文或英语。
 4. 在非线性动画编辑器（NLA）里保持 Base 启用，A 和 B 都静音，所有独奏开关关闭。点击一次 **记下原动作**。找不到轨道时先展开 Probe。
-5. 只取消 A 的静音，点 **对比当前动作**。找到 **62–72** 这段，点带箭头的按钮跳到 **67**。把“查看”切到 Cyan，确认这段变化只出现在另一根骨骼上。
-6. 切回“全部骨骼”，静音 A、取消 B 的静音，再对比一次。两次对比共用最初的记录。示例无需开启自动执行脚本，体验后直接关闭即可。
+5. 只取消 A 的静音，点 **对比当前动作**。找到 **62–72** 这段，点带箭头的按钮跳到 **67**。保持 A 启用，把“查看”切到 Cyan，区间应消失。切到 Amber，区间应再次出现。
+6. 切回“全部骨骼”，静音 A、取消 B 的静音，再对比一次。这次应没有超差区间。两次对比共用最初的记录。示例无需开启自动执行脚本，体验后直接关闭即可。
 
 本例计划沿世界 X 轴平移 **+0.625 个 Blender 单位（BU）**，容差取 **0.001 BU**。默认算法取第 1 帧四个端点的平均位移，整段都扣除这个向量。
 

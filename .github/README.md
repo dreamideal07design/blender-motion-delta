@@ -1,6 +1,6 @@
 # Motion Delta
 
-[中文指南](../docs/zh.md) · [MoonBit library](../README.md) · [Install the Blender extension](https://github.com/dreamideal07design/blender-motion-delta/releases/download/v0.2.0/motion_delta-0.2.0.zip) · [Try the example rig](https://github.com/dreamideal07design/blender-motion-delta/releases/download/v0.2.0/Probe.blend)
+[中文指南](../docs/zh.md) · [Mooncakes 0.2.0](https://mooncakes.io/docs/dreamideal07design/motion_delta@0.2.0) · [Install the Blender extension](https://github.com/dreamideal07design/blender-motion-delta/releases/download/v0.2.0/motion_delta-0.2.0.zip) · [Try the example rig](https://github.com/dreamideal07design/blender-motion-delta/releases/download/v0.2.0/Probe.blend)
 
 **You moved an entire animation to the right. Did the hand also slip?** Motion Delta compares matching 3D samples before and after an edit. It reports both the full movement and what remains after one shared translation. You can inspect every interval over your tolerance, down to a single bone.
 
@@ -12,8 +12,10 @@
 
 | If you use | Start here |
 | --- | --- |
-| MoonBit | Run `moon run examples/review --frozen` and `moon run examples/paths --frozen` in the checkout. No Blender or Node required. [Library tutorial and API](../README.md) |
+| MoonBit | From the repository root, run `moon run examples/review --frozen` (A has two intervals, B has none), then `moon run examples/paths --frozen` (Amber tail, frame 67, 0.113985 BU). Both run with MoonBit alone. |
 | Blender | Download the [installable ZIP](https://github.com/dreamideal07design/blender-motion-delta/releases/download/v0.2.0/motion_delta-0.2.0.zip) and [Probe.blend](https://github.com/dreamideal07design/blender-motion-delta/releases/download/v0.2.0/Probe.blend). Use Blender 5.2 and Node.js 24. [Release files and checksums](https://github.com/dreamideal07design/blender-motion-delta/releases/tag/v0.2.0) |
+
+To use the library in your own MoonBit project, run `moon add dreamideal07design/motion_delta@0.2.0` in that project. The [library tutorial](../README.md#use-the-library-in-a-separate-project) shows the package import and a minimal caller.
 
 The [MoonBit core](../profile.mbt) handles alignment, distances, RMS, reference agreement and intervals. The [Blender extension](../addon/__init__.py) records evaluated positions, runs the compiled core locally and maps the results back to the scene.
 
@@ -22,8 +24,9 @@ The [MoonBit core](../profile.mbt) handles alignment, distances, RMS, reference 
 1. Confirm `node --version` works. If you just installed [Node.js](https://nodejs.org/), restart Blender. There is no npm setup.
 2. Open **Edit → Preferences → Get Extensions → menu → Install from Disk**. Pick **`motion_delta-0.2.0.zip`** without extracting it. Enable Motion Delta. The MoonBit library and GitHub source archives serve different purposes.
 3. Open **Probe.blend** with its layout loaded. The two bones are selected in Pose Mode. Press **N** in the 3D Viewport and open **Motion Delta**. Choose English or 中文 at the top if needed.
-4. In the NLA Editor keep **Base** on, solo off, **A** and **B** muted. Click **Record baseline** once. Unmute **A** only, then click **Compare motion**. Click the arrow for the interval to visit frame **67**.
-5. Mute A, unmute B and compare again against the same recording. Close without saving. If the tracks are hidden, expand Probe in the NLA Editor.
+4. In the NLA Editor, expand **Probe** if the tracks are hidden. Keep **Base** on, solo off, **A** and **B** muted. Click **Record baseline** once. Unmute **A** only, then click **Compare motion**. Click the arrow for frames **62–72** to visit frame **67**.
+5. Keep A active. Set **Inspect** to **Cyan**. The interval disappears. Choose **Amber** to see it again, then return to **All bones**.
+6. Mute A, unmute B and compare again against the same recording. There should be no matching intervals. Close without saving.
 
 Both edits were intended to move the rig **+0.625 Blender units (BU) along X**. At the sample settings, the tool averages endpoint displacements at frame 1, then subtracts that one vector throughout frames 1–96.
 
@@ -33,7 +36,7 @@ Both edits were intended to move the rig **+0.625 Blender units (BU) along X**. 
 | Largest residual | **0.113985 BU**, Amber tail at **67** | Below 0.000001 BU |
 | Residual above 0.001 BU | **62–72**, 11 consecutive frames | No matching intervals |
 
-In **Inspect**, switch from all bones to **Cyan**. The interval disappears because the change is on Amber. A change elsewhere can stay visible throughout the clip and hide a shorter interval in the combined view. Each bone has its own timeline and uses the same reference.
+Each bone has its own timeline and uses the same reference. Checking one bone at a time can reveal a short change hidden by a longer one in the combined view.
 
 ## Check an edit of your own
 
